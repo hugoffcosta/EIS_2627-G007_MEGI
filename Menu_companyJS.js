@@ -1,3 +1,23 @@
+document.documentElement.style.visibility = 'hidden';
+fetch('backend/api/auth.php?action=me')
+  .then(response => response.json())
+  .then(data => {
+    if (!data.ok || data.user.role !== 'company') {
+      window.location.replace('Login_Company_HTML.html');
+      return;
+    }
+    document.documentElement.style.visibility = '';
+  })
+  .catch(() => window.location.replace('Login_Company_HTML.html'));
+
+// Sprint 2: o logout termina também a sessão no servidor
+document.addEventListener('click', async event => {
+  const logout = event.target.closest('.account-panel a[href="menu_login.html"]');
+  if (!logout) return;
+  event.preventDefault();
+  try { await fetch('backend/api/auth.php?action=logout', { method: 'POST' }); } catch {}
+  window.location.href = 'menu_login.html';
+});
 (() => {
     'use strict';
 

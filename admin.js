@@ -1,3 +1,25 @@
+// Sprint 2: só mostra o painel a quem tem sessão de admin no servidor
+document.documentElement.style.visibility = 'hidden';
+fetch('backend/api/auth.php?action=me')
+  .then(response => response.json())
+  .then(data => {
+    if (!data.ok || data.user.role !== 'admin') {
+      window.location.replace('Login_Admin_HTML.html');
+      return;
+    }
+    document.documentElement.style.visibility = '';
+  })
+  .catch(() => window.location.replace('Login_Admin_HTML.html'));
+
+// Sprint 2: o logout termina também a sessão no servidor
+document.addEventListener('click', async event => {
+  const logout = event.target.closest('.btn-logout');
+  if (!logout) return;
+  event.preventDefault();
+  try { await fetch('backend/api/auth.php?action=logout', { method: 'POST' }); } catch {}
+  window.location.href = 'menu_administrative.html';
+});
+
 // --- BASE DE DADOS SIMULADA DOS 15 FUNCIONÁRIOS ---
 const employeesData = [
     { id: 1, empCode: "#EMP-001", name: "Manuel Silva Fernandes", email: "manuel.silva@trustport.pt", phone: "912345678", nif: "123456789", nss: "12009876543", dob: "1984-05-14", role: "Platform Maintenance Technician", salary: 1950.00, iban: "PT50003300001234567890123", contractType: "sem_termo", vacationDays: 22, vacationTaken: 8, vacationDates: "05/05/2026 to 12/05/2026 (5 days) | 10/08/2026 to 24/08/2026 (9 days)" },

@@ -1,3 +1,24 @@
+// Sprint 2: só mostra o painel a quem tem sessão de staff no servidor
+document.documentElement.style.visibility = 'hidden';
+fetch('backend/api/auth.php?action=me')
+  .then(response => response.json())
+  .then(data => {
+    if (!data.ok || data.user.role !== 'staff') {
+      window.location.replace('Login_Staff_HTML.html');
+      return;
+    }
+    document.documentElement.style.visibility = '';
+  })
+  .catch(() => window.location.replace('Login_Staff_HTML.html'));
+
+// Sprint 2: o logout termina também a sessão no servidor
+document.addEventListener('click', async event => {
+  const logout = event.target.closest('.logout-btn');
+  if (!logout) return;
+  event.preventDefault();
+  try { await fetch('backend/api/auth.php?action=logout', { method: 'POST' }); } catch {}
+  window.location.href = 'menu_administrative.html';
+});
 // --- 1. SPA NAVIGATION ---
 let mapInitialized = false;
 
