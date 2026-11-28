@@ -66,4 +66,100 @@ class VehicleDAL
         );
         $stmt->execute([$courierId, $vehicleId]);
     }
-}
+
+    // ------------------------------------------------------------------
+    // APROVAÇÕES (painel do staff)
+    // ------------------------------------------------------------------
+
+    /** Colunas de veículo usadas nas listagens das aprovações */
+    private const APPROVAL_COLUMNS =
+        'v.vehicle_id, v.type_name, v.license_plate, v.brand, v.model, v.color, v.year, v.fuel_type,
+         v.max_weight_kg, v.max_vol_m3, v.insurance_expiry_date, v.inspection_expiry_date,
+         v.registration_doc, v.insurance_expiry_doc, v.inspection_expiry_doc, v.created_at';
+
+    /** Veículos pendentes de uma empresa. */
+    public function findPendingOfCompany(int $companyId): array
+    {
+        $stmt = $this->db->prepare(
+            'SELECT ' . self::APPROVAL_COLUMNS . '
+             FROM vehicle v
+             WHERE v.company_id = ? AND v.approval_status = \'pending\''
+        );
+        $stmt->execute([$companyId]);
+        return $stmt->fetchAll();
+    }
+
+    /** Veículos pendentes de um estafeta (ligados pela tabela courier_vehicle). */
+    public function findPendingOfCourier(int $courierId): array
+    {
+        $stmt = $this->db->prepare(
+            'SELECT ' . self::APPROVAL_COLUMNS . '
+             FROM vehicle v
+             JOIN courier_vehicle cv ON cv.vehicle_id = v.vehicle_id
+             WHERE cv.courier_id = ? AND v.approval_status = \'pending\''
+        );
+        $stmt->execute([$courierId]);
+        return $stmt->fetchAll();
+    }
+
+    /** Veículos pendentes cujo dono (empresa ou estafeta) JÁ está aprovado. */
+    public function findPendingOfApprovedOwners(): array
+    {
+        return $this->db->query(
+            "SELECT " . self::APPROVAL_COLUMNS . ", v.company_id,
+                    c.company_name, u.name AS courier_name
+             FROM vehicle v
+             LEFT JOIN company c          ON c.company_id = v.company_id
+             LEFT JOIN courier_vehicle cv ON cv.vehicle_id = v.vehicle_id
+             LEFT JOIN courier_profile cp ON cp.courier_id = cv.courier_id
+             LEFT JOIN user u             ON u.user_id = cp.user_id
+             WHERE v.approval_status = 'pending'
+               AND ( (v.company_id IS NOT NULL AND c.approval_status = 'approved')
+                  OR (v.company_id IS NULL AND cp.approval_status = 'approved') )
+             ORDER BY v.created_at"
+        )->fetchAll();
+    }
+
+    /** Dono de um veículo (company_id ou user_id do estafeta) e as datas atuais. */
+    public function findOwner(int $vehicleId): ?array
+    {
+        $stmt = $this->db->prepare(
+            'SELECT v.license_plate, v.company_id, cp.user_id,
+                    v.insurance_expiry_date, v.inspection_expiry_date
+             FROM vehicle v
+             LEFT JOIN courier_vehicle cv ON cv.vehicle_id = v.vehicle_id
+             LEFT JOIN courier_profile cp ON cp.courier_id = cv.courier_id
+             WHERE v.vehicle_id = ?'
+        );
+        $stmt->execute([$vehicleId]);
+        $row = $stmt->fetch();
+        return $row ?: null;
+    }
+
+    /**
+     * Aprova ou rejeita um veículo pendente. Ao aprovar grava as datas de validade
+     * do seguro e da inspeção e o veículo passa a 'available'. Devolve true se mudou.
+     */
+    public function setApprovalStatus(int $vehicleId, string $status, int $staffId, ?string $insurance = null, ?string $inspection = null): bool
+    {
+        $stmt = $this->db->prepare(
+            "UPDATE vehicle
+             SET approval_status = ?, approved_at = ?, staff_id = ?,
+                 insurance_expiry_date  = COALESCE(?, insurance_expiry_date),
+                 inspection_expiry_date = COALESCE(?, inspection_expiry_date),
+                 operational_status = ?
+             WHERE vehicle_id = ? AND approval_status = 'pending'"
+        );
+        $approved = $status === 'approved';
+        $stmt->execute([
+            $status,
+            $approved ? date('Y-m-d H:i:s') : null,
+            $staffId,
+            $insurance,
+            $inspection,
+            $approved ? 'available' : 'inactive',
+            $vehicleId,
+        ]);
+        return $stmt->rowCount() > 0;
+    }
+    }

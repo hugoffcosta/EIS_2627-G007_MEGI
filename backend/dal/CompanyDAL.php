@@ -83,4 +83,26 @@ class CompanyDAL
         ]);
         return (int) $this->db->lastInsertId();
     }
-}
+
+    public function findPending(): array
+    {
+        return $this->db->query(
+            "SELECT company_id, company_code, company_name, email, phone, nif_company, address, created_at
+             FROM company
+             WHERE approval_status = 'pending'
+             ORDER BY created_at"
+        )->fetchAll();
+    }
+
+    /** Aprova ou rejeita uma empresa que ainda está pendente. Devolve true se mudou. */
+    public function setApprovalStatus(int $companyId, string $status, int $staffId): bool
+    {
+        $stmt = $this->db->prepare(
+            "UPDATE company
+             SET approval_status = ?, approved_at = ?, staff_id = ?
+             WHERE company_id = ? AND approval_status = 'pending'"
+        );
+        $stmt->execute([$status, $status === 'approved' ? date('Y-m-d H:i:s') : null, $staffId, $companyId]);
+        return $stmt->rowCount() > 0;
+    }
+    }

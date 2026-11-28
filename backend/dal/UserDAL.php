@@ -212,4 +212,55 @@ class UserDAL
             throw $e;
         }
     }
-}
+
+    // ------------------------------------------------------------------
+    // APROVAÇÕES (painel do staff)
+    // ------------------------------------------------------------------
+
+    /** Estafetas à espera de aprovação, com os dados do utilizador e da empresa (se tiver). */
+    public function findPendingCouriers(): array
+    {
+        return $this->db->query(
+            "SELECT cp.courier_id, cp.user_id, u.name, u.email, u.phone, u.nif, u.created_at,
+                    cp.address, cp.postal_code, cp.iban, cp.company_id,
+                    c.company_name, c.company_code,
+                    cp.profile_photo, cp.iban_proof_doc, cp.identity_doc, cp.driving_license_doc,
+                    cp.criminal_record_doc, cp.company_certificate_doc
+             FROM courier_profile cp
+             JOIN user u ON u.user_id = cp.user_id
+             LEFT JOIN company c ON c.company_id = cp.company_id
+             WHERE cp.approval_status = 'pending'
+             ORDER BY u.created_at"
+        )->fetchAll();
+    }
+
+    /** user_id de um estafeta (para lhe enviar a notificação). */
+    public function findCourierUserId(int $courierId): ?int
+    {
+        $stmt = $this->db->prepare('SELECT user_id FROM courier_profile WHERE courier_id = ?');
+        $stmt->execute([$courierId]);
+        $id = $stmt->fetchColumn();
+        return $id === false ? null : (int) $id;
+    }
+
+    /** Aprova ou rejeita um estafeta que ainda está pendente. Devolve true se mudou. */
+    public function setCourierApprovalStatus(int $courierId, string $status, int $staffId): bool
+    {
+        $stmt = $this->db->prepare(
+            "UPDATE courier_profile
+             SET approval_status = ?, approved_at = ?, staff_id = ?
+             WHERE courier_id = ? AND approval_status = 'pending'"
+        );
+        $stmt->execute([$status, $status === 'approved' ? date('Y-m-d H:i:s') : null, $staffId, $courierId]);
+        return $stmt->rowCount() > 0;
+    }
+
+    /** Cria uma notificação para um utilizador OU para uma empresa. */
+    public function createNotification(?int $userId, ?int $companyId, string $type, string $message): void
+    {
+        $stmt = $this->db->prepare(
+            'INSERT INTO notification_center (user_id, company_id, type, message) VALUES (?, ?, ?, ?)'
+        );
+        $stmt->execute([$userId, $companyId, $type, $message]);
+    }
+    }

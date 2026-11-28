@@ -77,6 +77,22 @@ try {
         respond(200, ['ok' => true, 'user' => $user]);
     }
 
+        // ---- APROVAÇÕES DO STAFF (só com sessão de staff) ----
+    if ($method === 'GET' && $action === 'pending') {
+        respond(200, ['ok' => true] + (new RegistrationService())->listPendingApprovals());
+    }
+
+    if ($method === 'POST' && $action === 'decide') {
+        $data = json_decode(file_get_contents('php://input'), true) ?? [];
+        $result = (new RegistrationService())->decideApproval(
+            (string) ($data['type'] ?? ''),
+            (int) ($data['id'] ?? 0),
+            (string) ($data['decision'] ?? ''),
+            is_array($data['vehicle_dates'] ?? null) ? $data['vehicle_dates'] : [],
+            (string) ($data['reason'] ?? '')
+        );
+        respond(200, ['ok' => true] + $result);
+    }
     respond(404, ['ok' => false, 'error' => 'Endpoint not found.']);
 
 } catch (PDOException $e) {
@@ -87,7 +103,8 @@ try {
 } catch (DomainException $e) {
     respond(409, ['ok' => false, 'error' => $e->getMessage()]);   // conflito (ex.: email repetido)
 } catch (RuntimeException $e) {
-    respond(401, ['ok' => false, 'error' => $e->getMessage()]);   // credenciais erradas
+    // 401 = credenciais erradas ou sem sessão; 403 = sessão de outro tipo de conta
+    respond($e->getCode() === 403 ? 403 : 401, ['ok' => false, 'error' => $e->getMessage()]);
 } catch (Throwable $e) {
     respond(500, ['ok' => false, 'error' => 'Server error. Please try again.']);
 }

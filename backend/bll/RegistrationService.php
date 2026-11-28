@@ -15,6 +15,7 @@ require_once __DIR__ . '/../dal/UserDAL.php';
 require_once __DIR__ . '/../dal/CompanyDAL.php';
 require_once __DIR__ . '/../dal/VehicleDAL.php';
 require_once __DIR__ . '/FileStorage.php';
+require_once __DIR__ . '/AuthService.php';
 
 class RegistrationService
 {
@@ -370,4 +371,180 @@ class RegistrationService
 
         return $code;
     }
-}
+
+    // ------------------------------------------------------------------
+    // APROVAÇÕES PELO STAFF
+    //   - só o staff (autenticado) pode ver e decidir pedidos
+    //   - um veículo só é aprovado com as datas de validade do seguro e da
+    //     inspeção preenchidas e não expiradas
+    //   - ao aprovar uma empresa/estafeta, os veículos com datas válidas são
+    //     aprovados juntamente; os outros ficam pendentes
+    //   - ao rejeitar uma empresa/estafeta, os veículos pendentes também são rejeitados
+    //   - quem é aprovado/rejeitado recebe uma notificação
+    // ------------------------------------------------------------------
+
+    /** Todos os pedidos pendentes, com os alertas de seguro/inspeção já calculados. */
+    public function listPendingApprovals(): array
+    {
+        AuthService::requireRole('staff');
+
+        $companies = $this->companies->findPending();
+        foreach ($companies as &$company) {
+            $company['vehicles'] = $this->withDateAlerts($this->vehicles->findPendingOfCompany((int) $company['company_id']));
+        }
+        unset($company);
+
+        $couriers = $this->users->findPendingCouriers();
+        foreach ($couriers as &$courier) {
+            $courier['vehicles'] = $this->withDateAlerts($this->vehicles->findPendingOfCourier((int) $courier['courier_id']));
+        }
+        unset($courier);
+
+        return [
+            'companies' => $companies,
+            'couriers'  => $couriers,
+            'vehicles'  => $this->withDateAlerts($this->vehicles->findPendingOfApprovedOwners()),
+        ];
+    }
+
+    /**
+     * Aprova ou rejeita um pedido.
+     * $type: 'company', 'courier' ou 'vehicle' | $decision: 'approve' ou 'reject'
+     * $vehicleDates: [vehicle_id => ['insurance' => 'AAAA-MM-DD', 'inspection' => 'AAAA-MM-DD']]
+     */
+    public function decideApproval(string $type, int $id, string $decision, array $vehicleDates = [], string $reason = ''): array
+    {
+        $session = AuthService::requireRole('staff');
+        $staffId = (int) $session['staff_id'];
+
+        if (!in_array($decision, ['approve', 'reject'], true)) {
+            throw new InvalidArgumentException('Invalid decision.');
+        }
+        $status = $decision === 'approve' ? 'approved' : 'rejected';
+        $reason = trim($reason);
+        $reasonText = $reason !== '' ? " Reason: $reason" : '';
+
+        Database::beginTransaction();
+        try {
+            if ($type === 'company') {
+                $vehicles = $this->vehicles->findPendingOfCompany($id);
+                if (!$this->companies->setApprovalStatus($id, $status, $staffId)) {
+                    throw new DomainException('This request was already handled or no longer exists.');
+                }
+                $result = $this->decideOwnerVehicles($vehicles, $status, $vehicleDates, $staffId);
+                $this->users->createNotification(null, $id, 'approval', $status === 'approved'
+                    ? 'Your company registration was approved. You can now log in.'
+                    : 'Your company registration was not approved.' . $reasonText);
+
+            } elseif ($type === 'courier') {
+                $vehicles = $this->vehicles->findPendingOfCourier($id);
+                if (!$this->users->setCourierApprovalStatus($id, $status, $staffId)) {
+                    throw new DomainException('This request was already handled or no longer exists.');
+                }
+                $result = $this->decideOwnerVehicles($vehicles, $status, $vehicleDates, $staffId);
+                $this->users->createNotification($this->users->findCourierUserId($id), null, 'approval', $status === 'approved'
+                    ? 'Your courier registration was approved. You can now log in.'
+                    : 'Your courier registration was not approved.' . $reasonText);
+
+            } elseif ($type === 'vehicle') {
+                $owner = $this->vehicles->findOwner($id);
+                if ($owner === null) {
+                    throw new DomainException('This vehicle no longer exists.');
+                }
+                $insurance = $inspection = null;
+                if ($status === 'approved') {
+                    // Usa as datas escritas pelo staff ou, se não vierem, as que já estão na BD
+                    $dates = $this->resolveVehicleDates($owner, $vehicleDates[$id] ?? []);
+                    if ($dates['error'] !== null) {
+                        throw new InvalidArgumentException("Vehicle {$owner['license_plate']}: {$dates['error']}.");
+                    }
+                    $insurance  = $dates['insurance'];
+                    $inspection = $dates['inspection'];
+                }
+                if (!$this->vehicles->setApprovalStatus($id, $status, $staffId, $insurance, $inspection)) {
+                    throw new DomainException('This request was already handled or no longer exists.');
+                }
+                $this->users->createNotification(
+                    $owner['company_id'] === null ? (int) $owner['user_id'] : null,
+                    $owner['company_id'] !== null ? (int) $owner['company_id'] : null,
+                    'vehicle',
+                    $status === 'approved'
+                        ? "Your vehicle {$owner['license_plate']} was approved."
+                        : "Your vehicle {$owner['license_plate']} was not approved." . $reasonText
+                );
+                $result = [];
+
+            } else {
+                throw new InvalidArgumentException('Invalid request type.');
+            }
+
+            Database::commit();
+            return ['status' => $status] + $result;
+        } catch (Throwable $e) {
+            Database::rollBack();
+            throw $e;
+        }
+    }
+
+    /**
+     * Veículos que vêm com uma empresa/estafeta:
+     * rejeitar o dono rejeita todos; aprovar aprova os que têm datas válidas.
+     */
+    private function decideOwnerVehicles(array $vehicles, string $status, array $vehicleDates, int $staffId): array
+    {
+        $approved = [];
+        $pending  = [];
+        foreach ($vehicles as $vehicle) {
+            $id = (int) $vehicle['vehicle_id'];
+            if ($status === 'rejected') {
+                $this->vehicles->setApprovalStatus($id, 'rejected', $staffId);
+                continue;
+            }
+            $dates = $this->resolveVehicleDates($vehicle, $vehicleDates[$id] ?? []);
+            if ($dates['error'] === null) {
+                $this->vehicles->setApprovalStatus($id, 'approved', $staffId, $dates['insurance'], $dates['inspection']);
+                $approved[] = $vehicle['license_plate'];
+            } else {
+                $pending[] = $vehicle['license_plate'] . ' (' . $dates['error'] . ')';
+            }
+        }
+        return ['vehicles_approved' => $approved, 'vehicles_still_pending' => $pending];
+    }
+
+    /** Escolhe as datas (enviadas ou já guardadas) e verifica se existem e não expiraram. */
+    private function resolveVehicleDates(array $vehicle, array $sent): array
+    {
+        $insurance  = trim($sent['insurance'] ?? '') ?: $vehicle['insurance_expiry_date'];
+        $inspection = trim($sent['inspection'] ?? '') ?: $vehicle['inspection_expiry_date'];
+
+        $error = null;
+        foreach (['insurance' => $insurance, 'inspection' => $inspection] as $label => $date) {
+            $parsed = $date ? DateTime::createFromFormat('Y-m-d', $date) : false;
+            if (!$date) {
+                $error = "$label expiry date is missing";
+            } elseif ($parsed === false || $parsed->format('Y-m-d') !== $date) {
+                $error = "$label expiry date is invalid";
+            } elseif ($date < date('Y-m-d')) {
+                $error = "$label has expired";
+            }
+            if ($error !== null) {
+                break;
+            }
+        }
+        return ['insurance' => $insurance, 'inspection' => $inspection, 'error' => $error];
+    }
+
+    /** Acrescenta a cada veículo o estado do seguro e da inspeção: ok, expired ou missing. */
+    private function withDateAlerts(array $vehicles): array
+    {
+        $today = date('Y-m-d');
+        foreach ($vehicles as &$v) {
+            foreach (['insurance', 'inspection'] as $field) {
+                $date = $v[$field . '_expiry_date'];
+                $v[$field . '_status'] = !$date ? 'missing' : ($date < $today ? 'expired' : 'ok');
+            }
+        }
+        unset($v);
+        return $vehicles;
+    }
+    }

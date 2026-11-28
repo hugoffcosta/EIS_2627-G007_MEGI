@@ -32,6 +32,18 @@ class AuthService
         if (session_status() === PHP_SESSION_NONE) {
             session_start();
         }
+        
+    public static function requireRole(string $role): array
+    {
+        self::startSession();
+        if (empty($_SESSION['role'])) {
+            throw new RuntimeException('Not authenticated.', 401);
+        }
+        if ($_SESSION['role'] !== $role) {
+            throw new RuntimeException('Access denied.', 403);
+        }
+        return $_SESSION;
+    }
     }
 
     // ------------------------------------------------------------------

@@ -306,3 +306,203 @@ function toggleDetailsMap(id, lat1, lon1, lat2, lon2, originName, destName) {
         });
     }
 }
+// ==========================================================
+// Sprint 2: INBOX (PENDING APPROVALS) LIGADA À BASE DE DADOS
+// Substitui as linhas de exemplo da tabela #tbody-admin pelos pedidos reais
+// (empresas, estafetas e veículos pendentes) e envia as decisões para o servidor.
+// ==========================================================
+(() => {
+    'use strict';
+
+    const API = 'backend/api/auth.php';
+    const tbody = document.getElementById('tbody-admin');
+    if (!tbody) return;
+
+    const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const fmtDate = value => {
+        if (!value) return '—';
+        const d = new Date(String(value).replace(' ', 'T'));
+        return Number.isNaN(d.getTime()) ? esc(value) : d.toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    };
+    const fuelNames = { gasoline: 'Gasoline', diesel: 'Diesel', electric: 'Electric', hybrid: 'Hybrid', gas: 'Gas', none: '—' };
+
+    // Botão para abrir um documento enviado no registo (ou indicação de que não foi enviado)
+    function docButton(label, path) {
+        return path
+            ? `<a class="btn btn-view" href="${esc(path)}" target="_blank" rel="noopener">${esc(label)}</a>`
+            : `<span class="btn btn-view" style="opacity:.45;cursor:default;">${esc(label)} (not sent)</span>`;
+    }
+
+    // Alerta visual do seguro / inspeção: verde (válido), vermelho (expirado), laranja (sem data)
+    const alertStyles = {
+        ok: 'background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;',
+        expired: 'background:#fef2f2;color:#b91c1c;border:1px solid #fca5a5;font-weight:600;',
+        missing: 'background:#fffbeb;color:#b45309;border:1px solid #fde68a;'
+    };
+    const dateState = value => !value ? 'missing' : (value < new Date().toISOString().slice(0, 10) ? 'expired' : 'ok');
+    function alertBadge(label, state, value) {
+        const text = state === 'ok' ? `${label} valid until ${value}` : state === 'expired' ? `${label} EXPIRED on ${value}` : `${label} date not provided`;
+        return `<span style="display:inline-block;margin:4px 0;padding:3px 8px;border-radius:6px;font-size:12px;${alertStyles[state]}">${esc(text)}</span>`;
+    }
+
+    function vehicleBlock(v) {
+        return `
+        <div class="vehicle-block" data-vehicle-id="${esc(v.vehicle_id)}">
+            <strong style="font-size:13px;">${esc(v.brand)} ${esc(v.model)} (${esc(v.year)}) - ${esc(Number(v.max_weight_kg))} kg / ${esc(Number(v.max_vol_m3))} m3</strong>
+            <p style="margin:4px 0 8px 0;font-size:12px;color:#475569;">Type: ${esc(v.type_name)} | Fuel: ${esc(fuelNames[v.fuel_type] || v.fuel_type || '—')} | Color: ${esc(v.color || '—')} | Plate: ${esc(v.license_plate)}</p>
+            <div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:8px;">
+                ${docButton('Registration', v.registration_doc)}
+                ${docButton('Insurance', v.insurance_expiry_doc)}
+                ${docButton('Inspection', v.inspection_expiry_doc)}
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12px;">
+                <label>Insurance valid until
+                    <input type="date" data-field="insurance" value="${esc(v.insurance_expiry_date || '')}" style="width:100%;">
+                    <span data-alert="insurance">${alertBadge('Insurance', v.insurance_status, v.insurance_expiry_date)}</span>
+                </label>
+                <label>Inspection valid until
+                    <input type="date" data-field="inspection" value="${esc(v.inspection_expiry_date || '')}" style="width:100%;">
+                    <span data-alert="inspection">${alertBadge('Inspection', v.inspection_status, v.inspection_expiry_date)}</span>
+                </label>
+            </div>
+        </div>`;
+    }
+
+    function vehiclesColumn(vehicles, title) {
+        const content = vehicles.length ? vehicles.map(vehicleBlock).join('') : '<p style="font-size:12px;color:#64748b;">No vehicles in this request.</p>';
+        return `<div class="details-column"><h4>${esc(title)}</h4>
+            <p style="font-size:12px;color:#64748b;margin-bottom:10px;">A vehicle is only approved with valid (not expired) insurance and inspection dates. Vehicles without valid dates stay pending.</p>
+            ${content}</div>`;
+    }
+
+    function rowPair({ type, id, badgeClass, badgeText, applicant, requestId, date, label, details }) {
+        const detailsId = `approval-details-${type}-${id}`;
+        const button = (action, cls, text) => `<button class="btn ${cls}" style="width:auto;" data-action="${action}" data-type="${type}" data-id="${esc(id)}" data-label="${esc(label)}">${text}</button>`;
+        return `
+        <tr class="main-row" data-details="${detailsId}">
+            <td class="icon-expand">▼</td>
+            <td><span class="badge ${badgeClass}">${esc(badgeText)}</span></td>
+            <td><strong>${esc(applicant)}</strong></td>
+            <td class="request-id">${esc(requestId)}</td>
+            <td>${fmtDate(date)}</td>
+            <td style="white-space:nowrap;">${button('approve', 'btn-approve', 'Approve')} ${button('reject', 'btn-reject', 'Reject')}</td>
+        </tr>
+        <tr class="details-row" id="${detailsId}">
+            <td colspan="6" style="padding:0;"><div class="details-content">${details}</div></td>
+        </tr>`;
+    }
+
+    function render(data) {
+        let html = '';
+        for (const c of data.companies) {
+            html += rowPair({
+                type: 'company', id: c.company_id, badgeClass: 'type-company', badgeText: 'Fleet Registration (Company)',
+                applicant: c.company_name, requestId: c.company_code || `COMP-${c.company_id}`, date: c.created_at,
+                label: `the company ${c.company_name} and its fleet`,
+                details: `<div class="details-column"><h4>Company Information</h4>
+                    <p><strong>NIF:</strong> ${esc(c.nif_company)}</p><p><strong>Email:</strong> ${esc(c.email)}</p>
+                    <p><strong>Phone:</strong> ${esc(c.phone || '—')}</p><p><strong>Headquarters:</strong> ${esc(c.address || '—')}</p>
+                    <p><strong>Company ID:</strong> ${esc(c.company_code || '—')}</p></div>
+                    ${vehiclesColumn(c.vehicles, 'Fleet & Validation Documentation')}`
+            });
+        }
+        for (const c of data.couriers) {
+            const affiliate = c.company_id !== null;
+            html += rowPair({
+                type: 'courier', id: c.courier_id, badgeClass: affiliate ? 'type-affiliate' : 'type-independent',
+                badgeText: affiliate ? 'Affiliate Courier (B2B)' : 'Independent Courier',
+                applicant: c.name, requestId: `COU-${c.courier_id}`, date: c.created_at, label: `the courier ${c.name}`,
+                details: `<div class="details-column"><h4>Courier Information</h4>
+                    <p><strong>NIF:</strong> ${esc(c.nif)}</p><p><strong>Email:</strong> ${esc(c.email)}</p>
+                    <p><strong>Mobile:</strong> ${esc(c.phone || '—')}</p><p><strong>Address:</strong> ${esc(c.address || '—')}, ${esc(c.postal_code || '')}</p>
+                    <p><strong>IBAN:</strong> ${esc(c.iban || '—')}</p>
+                    ${affiliate ? `<p style="font-size:12px;color:#047857;font-weight:500;">Works for <strong>${esc(c.company_name)}</strong> (${esc(c.company_code || '')})</p>` : ''}
+                    <h4 style="margin-top:15px;">Documents</h4>
+                    <div style="display:flex;gap:5px;flex-direction:column;">
+                        ${docButton('Profile Photo', c.profile_photo)}${docButton('Citizen Card / ID', c.identity_doc)}
+                        ${docButton("Driver's License", c.driving_license_doc)}${docButton('Criminal Record', c.criminal_record_doc)}
+                        ${docButton('IBAN Proof', c.iban_proof_doc)}${affiliate ? docButton('Company Affiliation Certificate', c.company_certificate_doc) : ''}
+                    </div></div>
+                    ${vehiclesColumn(c.vehicles, 'Vehicle(s) & Validation Documentation')}`
+            });
+        }
+        for (const v of data.vehicles) {
+            const owner = v.company_name ? `${v.company_name} (company)` : `${v.courier_name || '—'} (courier)`;
+            html += rowPair({
+                type: 'vehicle', id: v.vehicle_id, badgeClass: 'type-company', badgeText: 'Vehicle Registration',
+                applicant: owner, requestId: v.license_plate, date: v.created_at, label: `the vehicle ${v.license_plate}`,
+                details: `<div class="details-column"><h4>Owner</h4><p>${esc(owner)}</p>
+                    <p style="font-size:12px;color:#64748b;">The owner is already approved; only this vehicle is waiting for approval.</p></div>
+                    ${vehiclesColumn([v], 'Vehicle & Validation Documentation')}`
+            });
+        }
+        tbody.innerHTML = html || '<tr><td colspan="6" style="text-align:center;padding:30px;color:#64748b;">No pending requests.</td></tr>';
+    }
+
+    async function loadApprovals() {
+        try {
+            const response = await fetch(`${API}?action=pending`);
+            const data = await response.json();
+            if (!response.ok || !data.ok) throw new Error(data.error || 'Could not load the pending requests.');
+            render(data);
+        } catch (error) {
+            tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;padding:30px;color:#b91c1c;">${esc(error.message)}</td></tr>`;
+        }
+    }
+
+    async function decide(button) {
+        const { action, type, id, label } = button.dataset;
+        let reason = '';
+        if (action === 'reject') {
+            reason = prompt(`Reject ${label}?\n\nReason (optional, sent to the applicant):`);
+            if (reason === null) return;
+        } else if (!confirm(`Approve ${label}?`)) {
+            return;
+        }
+        // Datas de validade escritas pelo staff em cada veículo deste pedido
+        const vehicle_dates = {};
+        document.getElementById(`approval-details-${type}-${id}`)?.querySelectorAll('[data-vehicle-id]').forEach(block => {
+            vehicle_dates[block.dataset.vehicleId] = {
+                insurance: block.querySelector('[data-field="insurance"]').value,
+                inspection: block.querySelector('[data-field="inspection"]').value
+            };
+        });
+        button.disabled = true;
+        try {
+            const response = await fetch(`${API}?action=decide`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ type, id: Number(id), decision: action, vehicle_dates, reason })
+            });
+            const result = await response.json();
+            if (!response.ok || !result.ok) { alert(result.error || 'The operation failed.'); return; }
+            let message = action === 'approve' ? 'Request approved.' : 'Request rejected.';
+            if (result.vehicles_approved?.length) message += `\n\nVehicles approved: ${result.vehicles_approved.join(', ')}`;
+            if (result.vehicles_still_pending?.length) message += `\n\nVehicles still pending: ${result.vehicles_still_pending.join('; ')}`;
+            alert(message);
+            loadApprovals();
+        } catch (error) {
+            alert('Could not reach the server. Check that Apache and MySQL are running in XAMPP.');
+        } finally {
+            button.disabled = false;
+        }
+    }
+
+    // Um só listener para a tabela: botões Approve/Reject e abrir/fechar detalhes
+    tbody.addEventListener('click', event => {
+        const button = event.target.closest('[data-action]');
+        if (button) { event.stopPropagation(); decide(button); return; }
+        const row = event.target.closest('.main-row');
+        if (row && row.dataset.details) toggleDetails(row.dataset.details);
+    });
+
+    // Atualiza o alerta enquanto o staff escolhe a data
+    tbody.addEventListener('input', event => {
+        const input = event.target.closest('input[type="date"][data-field]');
+        if (!input) return;
+        const field = input.dataset.field;
+        input.closest('label').querySelector(`[data-alert="${field}"]`).innerHTML = alertBadge(field === 'insurance' ? 'Insurance' : 'Inspection', dateState(input.value), input.value);
+    });
+
+    loadApprovals();
+})();
