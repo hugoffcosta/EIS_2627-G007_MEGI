@@ -32,7 +32,14 @@ class AuthService
         if (session_status() === PHP_SESSION_NONE) {
             session_start();
         }
-        
+    }
+
+    /**
+     * Garante que quem fez o pedido está autenticado com o role indicado.
+     * Devolve os dados da sessão (ex.: staff_id). Usado no início de cada API protegida.
+     *   sem sessão   -> RuntimeException com código 401
+     *   role errado  -> RuntimeException com código 403
+     */
     public static function requireRole(string $role): array
     {
         self::startSession();
@@ -43,7 +50,6 @@ class AuthService
             throw new RuntimeException('Access denied.', 403);
         }
         return $_SESSION;
-    }
     }
 
     // ------------------------------------------------------------------
