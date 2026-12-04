@@ -464,7 +464,8 @@ document.addEventListener('click', async event => {
 (() => {
     'use strict';
     const key = 'cms.demo.CR-00284.delivery-state.v2';
-    const catalogKey = 'cms.demo.available-orders.v2';
+    // WP1: a lista de encomendas disponíveis vem do servidor (só encomendas pagas). Chave nova para não reaproveitar os exemplos antigos.
+    const catalogKey = 'cms.server.available-orders.v1';
     const orderStatuses = new Map([
         ['initiated', 'Initiated'], ['picked_up', 'Picked up'],
         ['in_transit', 'In transit'], ['delivery_day', 'Delivery day'],
@@ -622,7 +623,7 @@ document.addEventListener('click', async event => {
     }));
     function catalog() {
         const value = read(catalogKey), seen = new Set();
-        return (Array.isArray(value) ? value : samples).filter(o => {
+        return (Array.isArray(value) ? value : []).filter(o => {
             if (!validProposal(o) || typeof o.requestKey !== 'string' || seen.has(o.requestKey)) return false;
             seen.add(o.requestKey); return true;
         });
@@ -635,7 +636,7 @@ document.addEventListener('click', async event => {
         if(!saved||!Array.isArray(saved.activeOrders)||!Array.isArray(saved.history)||!saved.handled||typeof saved.handled!=='object') {
             write(key,initialState());
         }
-        if(!Array.isArray(read(catalogKey)))write(catalogKey,samples);
+        if(!Array.isArray(read(catalogKey)))write(catalogKey,[]);
     }
     function state() {
         return read(key);
@@ -1523,6 +1524,46 @@ document.addEventListener('click', async event => {
         }
     });
 
+    // ---- WP1: encomendas disponíveis lidas da base de dados ----
+    // O servidor (orders.php?action=available) só devolve encomendas com estado 'paid' e pagamento aprovado,
+    // por isso uma encomenda por pagar nunca aparece aqui.
+    const cityOf=(address,fallback)=>{const parts=String(address||'').split(',').map(part=>part.trim()).filter(Boolean);return parts.length?parts[parts.length-1].replace(/^\d{4}-\d{3}\s*/,'')||parts[0]:fallback;};
+    function serverOffer(o) {
+        const day=String(o.expected_delivery_time||'').slice(0,10);
+        const express=o.service_type!=='standard';
+        const pickup=new Date(`${day}T09:00:00`);
+        const delivery=new Date(pickup.getTime()+hours(express?2:3));
+        const coords=(lat,lng)=>`${Number(lat).toFixed(5)}, ${Number(lng).toFixed(5)}`;
+        return {
+            requestKey:`order-${o.order_id}`,databaseId:o.order_id,
+            client:String(o.client_name||'Client'),
+            origin:cityOf(o.pickup_address,'Origin'),destination:cityOf(o.dropoff_address,'Destination'),
+            pickup:String(o.pickup_address||coords(o.origin_lat,o.origin_lng)),dropoff:String(o.dropoff_address||coords(o.dest_lat,o.dest_lng)),
+            originLat:o.origin_lat,originLng:o.origin_lng,destLat:o.dest_lat,destLng:o.dest_lng,
+            vehicle:'Not assigned',cargo:String(o.cargo||'Parcel'),
+            weight:Number(o.total_weight_kg),volume:Number(o.total_volume_m3),
+            earnings:Number(o.courier_amount),price:Number(o.price),paid:o.payment_status==='approved',
+            serviceType:express?'express':'standard',
+            pickupAt:Number.isNaN(pickup.getTime())?'':pickup.toISOString(),
+            expectedDeliveryAt:Number.isNaN(delivery.getTime())?'':delivery.toISOString(),
+            date:day
+        };
+    }
+    let availableLoading=false;
+    async function loadAvailableOrders() {
+        if(availableLoading)return;availableLoading=true;
+        try {
+            const response=await fetch('backend/api/orders.php?action=available',{credentials:'same-origin',cache:'no-store'});
+            const data=await response.json();
+            if(!response.ok||!data.ok)throw new Error(data.error||'Could not load the available orders.');
+            write(catalogKey,data.orders.map(serverOffer));
+            if(feedback.textContent.startsWith('Could not'))feedback.textContent='';
+            render();notifyNewOffers();
+        } catch(error) {
+            feedback.textContent=error.message||'Could not load the available orders. Check that Apache and MySQL are running.';
+        } finally {availableLoading=false;}
+    }
+
     restoreOrderSession();
     available.checked=false;
     if(currentWorkMode()&&savedCourierSession.available===true) {
@@ -1549,6 +1590,8 @@ document.addEventListener('click', async event => {
     notifyNewOffers();
     setTimeout(maybePromptWorkMode,0);
     setInterval(maybePromptWorkMode,30000);
+    loadAvailableOrders();
+    setInterval(loadAvailableOrders,15000);   // novas encomendas pagas aparecem sem recarregar a página
     document.addEventListener('visibilitychange',()=>{if(!document.hidden){render();maybePromptWorkMode();}});
     window.addEventListener('focus',()=>{render();maybePromptWorkMode();});
 })();

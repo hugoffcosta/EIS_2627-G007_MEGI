@@ -1,11 +1,14 @@
 <?php
 /**
- * API REST das encomendas. Responde sempre em JSON. Só para clientes autenticados.
+ * API REST das encomendas. Responde sempre em JSON. Clientes autenticados; a ação 'available' é só para estafetas.
  *
  *   POST api/orders.php?action=quote    corpo JSON com origem, destino e produtos -> distância e preço (não grava)
  *   POST api/orders.php?action=create   corpo JSON com a encomenda completa -> grava como 'pending'
  *   GET  api/orders.php?action=mine     encomendas do cliente autenticado
  *   POST api/orders.php?action=cancel   corpo JSON {"order_id": 12} -> cancela se ainda estiver por pagar
+ *   POST api/orders.php?action=pay      inicia o pagamento no MockGateway (WP1)
+ *   POST api/orders.php?action=confirm_payment  confirma o resultado do pagamento (WP1)
+ *   GET  api/orders.php?action=available  (estafeta) encomendas PAGAS, prontas a aceitar (WP1)
  */
 
 require_once __DIR__ . '/../bll/OrderService.php';
@@ -56,6 +59,11 @@ try {
     if ($method === 'POST' && $action === 'confirm_payment') {
         respond(200, ['ok' => true] + $service->confirmPayment((string) ($data['payment_intent'] ?? '')));
     }
+    // ---- WP1: o estafeta só vê encomendas pagas ----
+    if ($method === 'GET' && $action === 'available') {
+        respond(200, ['ok' => true, 'orders' => $service->listAvailableForCourier()]);
+    }
+
     respond(404, ['ok' => false, 'error' => 'Endpoint not found.']);
 
 } catch (PDOException $e) {

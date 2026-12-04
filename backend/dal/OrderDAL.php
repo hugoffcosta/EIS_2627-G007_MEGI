@@ -185,4 +185,46 @@ class OrderDAL
         $stmt->execute([$orderId]);
         return $stmt->rowCount() > 0;
     }
+
+    // ------------------------------------------------------------------
+    // WP1: ENCOMENDAS VISÍVEIS PARA OS ESTAFETAS (só as pagas)
+    // ------------------------------------------------------------------
+
+    /**
+     * Encomendas que um estafeta pode ver: estado 'paid' E com um pagamento da encomenda aprovado.
+     * As duas condições juntas garantem que nenhuma encomenda por pagar chega aos estafetas.
+     * Devolve também o cliente, os totais de peso/volume e o valor que o estafeta recebe (50%).
+     */
+    public function findPaidForCouriers(): array
+    {
+        $stmt = $this->db->prepare(
+            "SELECT o.order_id, o.pickup_address, o.dropoff_address,
+                    o.origin_lat, o.origin_long, o.dest_lat, o.dest_long,
+                    o.expected_delivery_time, o.distance_km, o.service_type, o.price, o.notes,
+                    u.name AS client_name,
+                    pay.courier_amount,
+                    COALESCE(t.total_weight_kg, 0) AS total_weight_kg,
+                    COALESCE(t.total_volume_m3, 0) AS total_volume_m3,
+                    t.cargo
+             FROM orders o
+             JOIN client_profile cp ON cp.client_id = o.client_id
+             JOIN `user` u          ON u.user_id   = cp.user_id
+             JOIN payment pay       ON pay.order_id = o.order_id
+                                   AND pay.payment_type = 'order'
+                                   AND pay.payment_status = 'approved'
+             LEFT JOIN (
+                 SELECT op.order_id,
+                        SUM(p.weight_kg * op.quantity) AS total_weight_kg,
+                        SUM(p.volume_m3 * op.quantity) AS total_volume_m3,
+                        GROUP_CONCAT(CONCAT(op.quantity, ' x ', p.description) SEPARATOR ', ') AS cargo
+                 FROM order_product op
+                 JOIN product p ON p.product_id = op.product_id
+                 GROUP BY op.order_id
+             ) t ON t.order_id = o.order_id
+             WHERE o.order_status = ?
+             ORDER BY o.expected_delivery_time ASC, o.order_id ASC"
+        );
+        $stmt->execute(['paid']);
+        return $stmt->fetchAll();
+    }
 }

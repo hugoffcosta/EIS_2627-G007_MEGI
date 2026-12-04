@@ -451,4 +451,41 @@ class OrderService
         }
         return $data;
     }
+
+    // ------------------------------------------------------------------
+    // WP1: ENCOMENDAS PARA OS ESTAFETAS
+    // Só um estafeta autenticado chega aqui, e só recebe encomendas pagas
+    // (a consulta exige order_status = 'paid' e um pagamento 'approved').
+    // ------------------------------------------------------------------
+
+    /** Encomendas pagas, prontas para um estafeta aceitar. */
+    public function listAvailableForCourier(): array
+    {
+        AuthService::requireRole('courier');
+
+        $orders = [];
+        foreach ($this->orders->findPaidForCouriers() as $row) {
+            $orders[] = [
+                'order_id'               => (int) $row['order_id'],
+                'client_name'            => $row['client_name'],
+                'pickup_address'         => $row['pickup_address'],
+                'dropoff_address'        => $row['dropoff_address'],
+                'origin_lat'             => (float) $row['origin_lat'],
+                'origin_lng'             => (float) $row['origin_long'],
+                'dest_lat'               => (float) $row['dest_lat'],
+                'dest_lng'               => (float) $row['dest_long'],
+                'expected_delivery_time' => $row['expected_delivery_time'],
+                'distance_km'            => $row['distance_km'] !== null ? (float) $row['distance_km'] : null,
+                'service_type'           => $row['service_type'],
+                'price'                  => (float) $row['price'],
+                'courier_amount'         => (float) $row['courier_amount'],
+                'total_weight_kg'        => round((float) $row['total_weight_kg'], 3),
+                'total_volume_m3'        => round((float) $row['total_volume_m3'], 4),
+                'cargo'                  => $row['cargo'] ?? '',
+                'notes'                  => $row['notes'] ?? '',
+                'payment_status'         => 'approved',
+            ];
+        }
+        return $orders;
+    }
 }
