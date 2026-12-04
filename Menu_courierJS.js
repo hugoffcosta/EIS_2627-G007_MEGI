@@ -545,7 +545,7 @@ document.addEventListener('click', async event => {
         workPreference=mode;saveCourierSession();
         const resumeAvailability=pendingAvailability;pendingAvailability=false;
         workModeDialog.close();render();
-        if(resumeAvailability)openVehiclePicker();
+        if(resumeAvailability)goAvailable();
     });
     workModeDialog.addEventListener('cancel',event=>{if(!currentWorkMode())event.preventDefault();});
     workModeDialog.addEventListener('close',()=>{if(!currentWorkMode())pendingAvailability=false;});
@@ -690,93 +690,76 @@ document.addEventListener('click', async event => {
         }
         return {eligible:!reason,reason,remainingWeight,remainingVolume,usedWeight,usedVolume};
     }
-    let activeVehicleId=null,vehicleSelection=null,acceptingOrder=null,orderAccepting=false;
-    const vehicleDialog=$('order-vehicle-dialog'),acceptDialog=$('order-accept-dialog');
-    const activeVehicle=()=>fleetVehicles().find(vehicle=>vehicle.id===activeVehicleId)||null;
-    const isAvailable=()=>Boolean(available.checked&&activeVehicleId);
+    let vehicleSelection=null,acceptingOrder=null,orderAccepting=false;
+    const acceptDialog=$('order-accept-dialog');
+    const selectedVehicle=()=>fleetVehicles().find(vehicle=>vehicle.id===vehicleSelection)||null;
+    const isAvailable=()=>Boolean(available.checked);
     function saveCourierSession() {
         try {
-            sessionStorage.setItem(courierSessionKey,JSON.stringify({mode:workPreference,available:isAvailable(),vehicleId:activeVehicleId}));
+            sessionStorage.setItem(courierSessionKey,JSON.stringify({mode:workPreference,available:isAvailable()}));
         } catch {}
-    }
-    function sessionVehicleCapacity(vehicle,s) {
-        const capacity=vehicleCapacity(vehicle,{weight:0,volume:0},s);
-        if(capacity.eligible&&s.activeOrders.some(item=>item.order.vehicleId!==vehicle.id&&!(item.order.vehicleId==null&&item.order.vehicle.includes(vehicle.plate)))) {
-            capacity.eligible=false;capacity.reason='Complete or cancel your active orders before switching to another vehicle.';
-        }
-        return capacity;
     }
     function renderVehicleChoices() {
         const s=state(),vehicles=fleetVehicles(),fragment=document.createDocumentFragment();
         for(const vehicle of vehicles) {
-            const capacity=sessionVehicleCapacity(vehicle,s),label=el('label','vehicle-picker-option');
+            const capacity=vehicleCapacity(vehicle,acceptingOrder,s),label=el('label','vehicle-picker-option');
             if(!capacity.eligible)label.classList.add('vehicle-picker-unavailable');
-            const radio=el('input');radio.type='radio';radio.name='order_vehicle';radio.value=vehicle.id;radio.disabled=!capacity.eligible;
+            const radio=el('input');radio.type='radio';radio.name='order_vehicle';radio.value=vehicle.id;radio.required=true;radio.disabled=!capacity.eligible;
             radio.checked=vehicleSelection===vehicle.id&&capacity.eligible;
-            radio.addEventListener('change',()=>{vehicleSelection=vehicle.id;$('order-vehicle-confirm').disabled=false;});
+            radio.addEventListener('change',()=>{vehicleSelection=vehicle.id;renderAcceptance(false);});
             const info=el('span','vehicle-picker-info');
             info.append(el('strong','',`${vehicle.name} \u00b7 ${vehicle.plate}`),el('span','',`Maximum: ${amount(vehicle.maxWeight,'kg')} / ${amount(vehicle.maxVolume,'m\u00b3')}`),el('span','',`Remaining: ${amount(capacity.remainingWeight,'kg')} / ${amount(capacity.remainingVolume,'m\u00b3')}`));
             if(capacity.reason)info.append(el('span','vehicle-capacity-error',capacity.reason));
             label.append(radio,info);fragment.append(label);
         }
         $('order-vehicle-options').replaceChildren(fragment);
-        const selected=vehicles.find(vehicle=>vehicle.id===vehicleSelection);
-        const eligible=selected&&sessionVehicleCapacity(selected,s).eligible;
-        if(!eligible)vehicleSelection=null;
-        $('order-vehicle-confirm').disabled=!eligible;
+        const selected=selectedVehicle();
+        if(!selected||!vehicleCapacity(selected,acceptingOrder,s).eligible)vehicleSelection=null;
     }
-    function openVehiclePicker() {
+    function goAvailable() {
         if(!currentWorkMode()){available.checked=false;pendingAvailability=true;render();openWorkMode();return;}
-        available.checked=false;activeVehicleId=null;vehicleSelection=null;
-        $('order-vehicle-summary').textContent='Choose the vehicle you will use for this availability session.';
-        $('order-vehicle-feedback').textContent='';render();renderVehicleChoices();
-        if(!fleetVehicles().some(vehicle=>sessionVehicleCapacity(vehicle,state()).eligible))$('order-vehicle-feedback').textContent='No approved vehicle can be selected for your current active orders.';
-        if(!vehicleDialog.open)vehicleDialog.showModal();
+        available.checked=true;saveCourierSession();render();notifyNewOffers();
     }
-    vehicleDialog.addEventListener('close',()=>{vehicleSelection=null;if(!activeVehicleId)available.checked=false;saveCourierSession();render();});
-    $('order-vehicle-form').addEventListener('submit',event=>{
-        event.preventDefault();
-        if(!currentWorkMode()){pendingAvailability=true;available.checked=false;vehicleDialog.close();render();setTimeout(openWorkMode,0);return;}
-        const selected=fleetVehicles().find(vehicle=>vehicle.id===vehicleSelection);
-        if(!selected||!sessionVehicleCapacity(selected,state()).eligible){$('order-vehicle-feedback').textContent='Choose an eligible approved vehicle.';renderVehicleChoices();return;}
-        activeVehicleId=selected.id;available.checked=true;saveCourierSession();vehicleDialog.close();render();notifyNewOffers();
-    });
-    function renderAcceptance() {
+    function renderAcceptance(refreshVehicles=true) {
         if(!acceptingOrder)return;
-        const vehicle=activeVehicle(),s=state();
+        if(refreshVehicles)renderVehicleChoices();
+        const vehicle=selectedVehicle(),s=state();
         const current=catalog().find(order=>order.requestKey===acceptingOrder.requestKey&&!s.handled[order.requestKey]);
-        if(!isAvailable()||!vehicle){acceptDialog.close();return;}
-        const capacity=vehicleCapacity(vehicle,current||acceptingOrder,s);
+        if(!isAvailable()){acceptDialog.close();return;}
+        const capacity=vehicle?vehicleCapacity(vehicle,current||acceptingOrder,s):null;
         $('order-accept-summary').textContent=`${serviceName(acceptingOrder)} | ${acceptingOrder.origin} \u2192 ${acceptingOrder.destination} | ${timingText(acceptingOrder)}`;
-        $('order-accept-vehicle').textContent=`${vehicle.name} \u00b7 ${vehicle.plate}`;
+        $('order-accept-vehicle').textContent=vehicle?`${vehicle.name} \u00b7 ${vehicle.plate}`:'Choose a vehicle for this order';
         $('order-accept-cargo').textContent=`Order: ${amount(acceptingOrder.weight,'kg')} / ${amount(acceptingOrder.volume,'m\u00b3')}`;
-        $('order-accept-weight').textContent=amount(capacity.remainingWeight,'kg');
-        $('order-accept-volume').textContent=amount(capacity.remainingVolume,'m\u00b3');
-        $('order-accept-weight-after').textContent=capacity.eligible?amount(Math.max(0,capacity.remainingWeight-acceptingOrder.weight),'kg'):'\u2014';
-        $('order-accept-volume-after').textContent=capacity.eligible?amount(Math.max(0,capacity.remainingVolume-acceptingOrder.volume),'m\u00b3'):'\u2014';
-        $('order-accept-feedback').textContent=!current?'This offer is no longer available.':orderEligibilityReason(current)||capacity.reason;
-        $('order-accept-confirm').disabled=orderAccepting||!current||!!orderEligibilityReason(current)||!capacity.eligible;
+        $('order-accept-weight').textContent=capacity?amount(capacity.remainingWeight,'kg'):'\u2014';
+        $('order-accept-volume').textContent=capacity?amount(capacity.remainingVolume,'m\u00b3'):'\u2014';
+        $('order-accept-weight-after').textContent=capacity?.eligible?amount(Math.max(0,capacity.remainingWeight-acceptingOrder.weight),'kg'):'\u2014';
+        $('order-accept-volume-after').textContent=capacity?.eligible?amount(Math.max(0,capacity.remainingVolume-acceptingOrder.volume),'m\u00b3'):'\u2014';
+        const vehicleMessage=capacity?capacity.reason:fleetVehicles().some(vehicle=>vehicleCapacity(vehicle,current||acceptingOrder,s).eligible)
+            ?'Choose a vehicle to accept this order.'
+            :'No approved vehicle has enough remaining capacity for this order.';
+        $('order-accept-feedback').textContent=!current?'This offer is no longer available.':orderEligibilityReason(current)||vehicleMessage;
+        $('order-accept-confirm').disabled=orderAccepting||!current||!!orderEligibilityReason(current)||!capacity?.eligible;
     }
     function openOrderConfirmation(order) {
-        if(!isAvailable()){feedback.textContent='Go available and select your active vehicle first.';return;}
+        if(!isAvailable()){feedback.textContent='Go available to accept orders.';return;}
         const reason=orderEligibilityReason(order);
         if(reason){feedback.textContent=reason;if(!currentWorkMode())openWorkMode();return;}
-        acceptingOrder=order;renderAcceptance();
+        vehicleSelection=null;acceptingOrder=order;renderAcceptance();
         if(!acceptDialog.open)acceptDialog.showModal();
     }
-    acceptDialog.addEventListener('close',()=>{acceptingOrder=null;});
+    acceptDialog.addEventListener('close',()=>{acceptingOrder=null;vehicleSelection=null;});
     $('order-accept-form').addEventListener('submit',async event=>{
         event.preventDefault();if(orderAccepting||!acceptingOrder||!isAvailable())return;
-        const order=acceptingOrder,vehicleId=activeVehicleId;
+        const order=acceptingOrder,vehicleId=vehicleSelection;
+        if(!vehicleId){renderAcceptance();return;}
         orderAccepting=true;$('order-accept-confirm').disabled=true;
         try {if(await change('accept',order,null,vehicleId))acceptDialog.close();}
         catch {$('order-accept-feedback').textContent='Could not accept this order. Please try again.';}
         finally {orderAccepting=false;if(acceptDialog.open)renderAcceptance();}
     });
     function goOffline() {
-        available.checked=false;activeVehicleId=null;vehicleSelection=null;
+        available.checked=false;vehicleSelection=null;
         saveCourierSession();
-        if(vehicleDialog.open)vehicleDialog.close();
         if(acceptDialog.open)acceptDialog.close();
         render();
     }
@@ -926,7 +909,7 @@ document.addEventListener('click', async event => {
     async function change(action,order,pod = null,vehicleId = null,cancellation = null) {
 
         if(action==='accept'&&!vehicleId) {
-            if(!isAvailable()){feedback.textContent='Go available and choose your active vehicle first.';return false;}
+            if(!isAvailable()){feedback.textContent='Go available to accept orders.';return false;}
             openOrderConfirmation(order);return false;
         }
         if(action==='completed') {
@@ -945,7 +928,7 @@ document.addEventListener('click', async event => {
                 if(s.handled[order.requestKey] || !catalog().some(item=>item.requestKey===order.requestKey)) {
                     $('order-accept-feedback').textContent='This order has already been handled.';return false;
                 }
-                if(action==='accept' && (!isAvailable()||vehicleId!==activeVehicleId)) {
+                if(action==='accept' && !isAvailable()) {
                     feedback.textContent='Set your availability to Available to accept orders.';
                     $('order-accept-feedback').textContent=feedback.textContent;render();return false;
                 }
@@ -954,7 +937,7 @@ document.addEventListener('click', async event => {
                     const currentOrder=catalog().find(item=>item.requestKey===order.requestKey);
                     const modeError=currentOrder&&orderEligibilityReason(currentOrder);
                     if(modeError){$('order-accept-feedback').textContent=modeError;renderAcceptance();return false;}
-                    assignedVehicle=activeVehicle();
+                    assignedVehicle=fleetVehicles().find(vehicle=>vehicle.id===vehicleId);
                     const capacity=currentOrder&&assignedVehicle?vehicleCapacity(assignedVehicle,currentOrder,s):null;
                     if(!capacity?.eligible) {
                         $('order-accept-feedback').textContent=capacity?.reason||'This order or vehicle is no longer available.';
@@ -1423,7 +1406,7 @@ document.addEventListener('click', async event => {
     }
     function render() {
         const s=state(),selection=selectedOrder(s),active=selection?.order,phase=selection?.phase;
-        const online=isAvailable(),sessionVehicle=activeVehicle();
+        const online=isAvailable();
         const pending=online ? catalog().filter(o=>!s.handled[o.requestKey]) : [];
         const fragment=document.createDocumentFragment();
         for(const order of pending) {
@@ -1432,7 +1415,8 @@ document.addEventListener('click', async event => {
             heading.append(el('span','new-order-badge','New delivery'),serviceBadge(order));
             card.append(heading,el('h3','order-route',`${order.origin} → ${order.destination}`),details(order, true));
             const actions=el('div','available-order-actions');
-            const offerCapacity=sessionVehicle?vehicleCapacity(sessionVehicle,order,s):null;
+            const offerCapacity={eligible:fleetVehicles().some(vehicle=>vehicleCapacity(vehicle,order,s).eligible),reason:''};
+            if(!offerCapacity.eligible)offerCapacity.reason='No approved vehicle has enough remaining capacity for this order.';
             const modeReason=orderEligibilityReason(order);
             for(const action of ['accept','reject']) {
                 const button=el('button',action==='accept'?'next-button accept-order':'back-button reject-order',action==='accept'?'Accept Order':'');
@@ -1464,14 +1448,8 @@ document.addEventListener('click', async event => {
         $('active-orders').hidden=!active;
         $('header-availability').textContent=online?'Available':'Unavailable';
         $('availability-state').textContent=online?'Available':'Unavailable';
-        $('availability-description').textContent=online?'You are available to receive orders with your active vehicle.':'Go available and choose a vehicle to receive new orders.';
+        $('availability-description').textContent=online?'You are available to receive orders. Choose a vehicle when accepting each order.':'Go available to receive new orders. You will choose a vehicle for each order you accept.';
         available.closest('.availability-panel').classList.toggle('is-unavailable',!online);
-        $('active-session-vehicle').hidden=!online;
-        if(online&&sessionVehicle){
-            const capacity=vehicleCapacity(sessionVehicle,{weight:0,volume:0},s);
-            $('active-session-vehicle-name').textContent=`${sessionVehicle.name} \u00b7 ${sessionVehicle.plate}`;
-            $('active-session-vehicle-capacity').textContent=`Remaining: ${amount(capacity.remainingWeight,'kg')} / ${amount(capacity.remainingVolume,'m\u00b3')}`;
-        }
         renderHomeActiveOrders(s);
         renderWorkMode();renderSchedule(s);
 
@@ -1500,7 +1478,6 @@ document.addEventListener('click', async event => {
         });
         $('order-tracking').hidden=!active;
         deliveryRoute.update(active || null);
-        if(vehicleDialog.open)renderVehicleChoices();
         if(acceptDialog.open)renderAcceptance();
     }
 
@@ -1525,14 +1502,9 @@ document.addEventListener('click', async event => {
 
     restoreOrderSession();
     available.checked=false;
-    if(currentWorkMode()&&savedCourierSession.available===true) {
-        const vehicle=fleetVehicles().find(item=>item.id===savedCourierSession.vehicleId);
-        if(vehicle&&sessionVehicleCapacity(vehicle,state()).eligible) {
-            activeVehicleId=vehicle.id;available.checked=true;
-        }
-    }
+    if(currentWorkMode()&&savedCourierSession.available===true)available.checked=true;
     saveCourierSession();
-    available.addEventListener('change',()=>{if(available.checked)openVehiclePicker();else goOffline();});
+    available.addEventListener('change',()=>{if(available.checked)goAvailable();else goOffline();});
     const notifiedOfferKeys=new Set();
     function notifyNewOffers() {
         if(!isAvailable())return;

@@ -183,8 +183,8 @@ CREATE TABLE product (
     client_id    INT NOT NULL,
     category     VARCHAR(50),
     description  VARCHAR(255),
-    weight_kg    DECIMAL(8,2),
-    volume_m3    DECIMAL(6,3),
+    weight_kg    DECIMAL(9,3),
+    volume_m3    DECIMAL(9,6),
     created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (client_id) REFERENCES client_profile(client_id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
@@ -192,6 +192,8 @@ CREATE TABLE product (
 CREATE TABLE orders (
     order_id                INT AUTO_INCREMENT PRIMARY KEY,
     client_id               INT NOT NULL,
+    client_request_key      VARCHAR(64) NULL UNIQUE,
+    booking_details         JSON NULL,
     origin_lat              DECIMAL(9,6) NOT NULL,
     origin_long             DECIMAL(9,6) NOT NULL,
     dest_lat                DECIMAL(9,6) NOT NULL,
