@@ -1,5 +1,5 @@
 document.documentElement.style.visibility = 'hidden';
-const clientSession=fetch('backend/api/auth.php?action=me')
+fetch('backend/api/auth.php?action=me')
   .then(response => response.json())
   .then(data => {
     if (!data.ok || data.user.role !== 'client') {
@@ -7,7 +7,6 @@ const clientSession=fetch('backend/api/auth.php?action=me')
       return;
     }
     document.documentElement.style.visibility = '';
-    return data.user;
   })
   .catch(() => window.location.replace('Login Client_HTML.html'));
 (() => {
@@ -22,29 +21,8 @@ const clientSession=fetch('backend/api/auth.php?action=me')
   const defaultProfile={name:'Sofia Martins',email:'sofia.martins@example.com',phone:'912345678',type:'Individual',address:'Rua das Flores, 123',postal:'4000-123',city:'Porto',company:'',notifications:true};
   let profile={...defaultProfile,...readJSON(PROFILE_KEY,{})};
   try{const sess=JSON.parse(sessionStorage.getItem(SESSION_KEY)||'null');if(sess && sess.email && sess.email.toLowerCase()!==profile.email.toLowerCase())profile={...defaultProfile,name:sess.name||sess.email.split('@')[0],email:sess.email};}catch{}
-  let serverOrders=[],ordersLoading=false,orderSubmitting=false,pendingOrderRequest=null,ordersRevision=0;
-  const allOrders=()=>serverOrders;
-  const orderList=()=>allOrders();
-  async function ordersRequest(action='',payload=null){
-    const response=await fetch(`backend/api/orders.php${action?'?action='+action:''}`,{
-      method:payload?'POST':'GET',credentials:'same-origin',cache:'no-store',
-      ...(payload?{headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}:{})
-    });
-    const data=await response.json();
-    if(!response.ok||!data.ok)throw new Error(data.error||'Could not save or load orders. Please try again.');
-    return data;
-  }
-  async function loadOrders(){
-    if(ordersLoading||orderSubmitting)return;
-    ordersLoading=true;const revision=ordersRevision;
-    try{
-      const user=await clientSession;if(!user)return;
-      profile={...profile,name:user.name,email:user.email};updateUser();
-      const data=await ordersRequest();if(revision!==ordersRevision)return;serverOrders=data.orders;renderAll();
-      $('client-orders-feedback').textContent='';
-    }catch(error){$('client-orders-feedback').textContent=error.message||'Could not load orders from the server.';}
-    finally{ordersLoading=false;}
-  }
+  const allOrders=()=>{const rows=readJSON(ORDER_KEY,[]);return Array.isArray(rows)?rows.filter(o=>o&&typeof o.id==='string'):[];};
+  const orderList=()=>[...allOrders().filter(o=>!o.ownerEmail || o.ownerEmail.toLowerCase()===profile.email.toLowerCase()),demoAttemptOrder(),demoCompletedOrder()];
   const toNumber=val=>Number(val);
   const fmt=(x,d=2)=>new Intl.NumberFormat('pt-PT',{maximumFractionDigits:d}).format(Number(x));
   const euro=x=>new Intl.NumberFormat('pt-PT',{style:'currency',currency:'EUR'}).format(Number(x));
@@ -82,7 +60,7 @@ const clientSession=fetch('backend/api/auth.php?action=me')
   $('client-rating-form').addEventListener('submit',event=>{event.preventDefault();if(!ratingOrder)return;const ratings=readJSON(RATING_KEY,{}),allRatings=ratings&&typeof ratings==='object'&&!Array.isArray(ratings)?ratings:{},score=Number($('client-rating-score').value);allRatings[ratingOrder.id]={score,comment:$('client-rating-comment').value.trim(),createdAt:now()};if(!safeWrite(RATING_KEY,allRatings)){$('client-rating-feedback').textContent='Could not save your rating. Browser storage might be blocked or full.';return;}notify('Courier rated',`Your rating for ${ratingOrder.courier||'the courier'} was saved.`);$('client-rating-dialog').close();ratingOrder=null;renderAll();});
   function orderCard(order){const card=node('article','client-order-card'),top=node('div','client-order-top');top.append(node('span','client-order-id',order.id),node('span',`status-badge ${clsForStatus(order.status)}`,order.status));card.append(top,node('h3','',`${order.origin} → ${order.destination}`));if(order.demoMessage)card.append(node('p','client-demo-context',order.demoMessage));else if(order.demoExample)card.append(node('p','client-demo-context',`No one was home at the delivery attempt; the parcel was left at ${order.pickupPoint}.`));const dl=node('dl','client-order-meta');for(const [label,value] of [['Requested',order.date],['Products',`${order.products?.length||1} item(s)`],['Total weight',`${fmt(order.weight,3)} kg`],['Created',formattedDate(order.createdAt)]]){const r=node('div');r.append(node('dt','',label),node('dd','',value));dl.append(r);}card.append(dl);if(order.status==='Completed'&&order.courier)card.append(node('p','client-courier-assignment',`Courier: ${order.courier}`));const acts=node('div','client-order-actions');const view=node('button','client-text-link','View details →');view.type='button';view.addEventListener('click',()=>openDetails(order));acts.append(view);
     if(order.status==='Completed'){const saved=courierRating(order.id);if(saved)acts.append(node('span','client-rating-saved',`Rated ${saved.score}/5 ★`));const rate=node('button','client-text-link',saved?'Update rating':'Rate courier');rate.type='button';rate.addEventListener('click',()=>openCourierRating(order));acts.append(rate);}
-    if(order.status==='Initiated'){const cancel=node('button','client-cancel-button','Cancel Order');cancel.type='button';cancel.setAttribute('aria-label',`Cancel ${order.id}`);cancel.addEventListener('click',async()=>{if(!confirm(`Cancel order ${order.id}?`))return;cancel.disabled=true;ordersRevision++;try{const data=await ordersRequest('cancel',{orderId:order.databaseId});serverOrders=data.orders;notify('Order cancelled',`${order.id} was cancelled.`);renderAll();}catch(error){$('client-orders-feedback').textContent=error.message;cancel.disabled=false;}});acts.append(cancel);}
+    if(order.status==='Initiated'){const cancel=node('button','client-cancel-button','Cancel Order');cancel.type='button';cancel.setAttribute('aria-label',`Cancel ${order.id}`);cancel.addEventListener('click',()=>{if(!confirm(`Cancel order ${order.id}?`))return;const orders=allOrders(),target=orders.find(x=>x.id===order.id);if(!target||target.status!=='Initiated'){renderAll();return;}target.status='Cancelled';target.timeline=[...(target.timeline||[]),{status:'Cancelled',date:now()}];if(safeWrite(ORDER_KEY,orders)){notify('Order cancelled',`${order.id} was cancelled.`);renderAll();}});acts.append(cancel);}
     card.append(acts);return card;
   }
   function emptyMessage(title,desc,withButton=false){const el=node('div','client-order-empty');el.append(node('h3','',title),node('p','',desc));if(withButton){const a=node('a','next-button','Create Order →');a.href='#book';el.append(a);}return el;}
@@ -205,40 +183,29 @@ const clientSession=fetch('backend/api/auth.php?action=me')
   updatePaymentDetails();
   const currentMonth=new Date();$('client-card-expiry').min=`${currentMonth.getFullYear()}-${String(currentMonth.getMonth()+1).padStart(2,'0')}`;
   function checkControl(field){field.removeAttribute('aria-invalid');if(!field.checkValidity()){field.setAttribute('aria-invalid','true');field.focus();return false;}return true;}
-  orderForm.addEventListener('submit',async event=>{
-    event.preventDefault();if(orderSubmitting)return;const feedback=$('client-order-feedback');feedback.textContent='';
+  orderForm.addEventListener('submit',event=>{
+    event.preventDefault();const feedback=$('client-order-feedback');feedback.textContent='';
     for(const el of [ ...orderForm.querySelectorAll('input[required],select[required]')])if(!checkControl(el)){feedback.textContent='Please fill out all required fields with valid values.';return;}
     if($('client-delivery-date').value<localDay()){feedback.textContent='The delivery date must not be in the past.';$('client-delivery-date').focus();return;}
     if(!coordValues()){feedback.textContent='Latitude must be between −90 and 90 and longitude between −180 and 180.';$('origin-lat').focus();return;}
     const items=productItems();if(items.length===0||items.some(x=>!x.description.trim()||!(x.quantity>=1&&Number.isInteger(x.quantity))||!(x.weight>0&&x.volume>0))){feedback.textContent='At least one valid product is required. Each product needs a description, quantity, weight and volume.';return;}
     const totals=updateProducts(),price=calculateOrderPrice(),paymentMethod=orderForm.querySelector('input[name="client-payment-method"]:checked')?.value;if(price===null||!paymentMethod){feedback.textContent='Check the price estimate and select MB WAY or Card.';return;}const coords=coordValues(),id=`CL-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2,5).toUpperCase()}`;
     const pickup=$('pickup-address').value.trim(),dropoff=$('dropoff-address').value.trim();const record={id,requestKey:`cms-client-${id}`,client:profile.name,ownerEmail:profile.email,origin:pickup.split(',').slice(-1)[0].trim()||'Origin',destination:dropoff.split(',').slice(-1)[0].trim()||'Destination',pickup,dropoff,originLat:coords.origin[0],originLng:coords.origin[1],destLat:coords.dest[0],destLng:coords.dest[1],products:items,weight:totals.weight,volume:totals.volume,price,paymentMethod,pickupPoint:pickupPointForProfile(),cargo:items.map(x=>`${x.quantity}× ${x.description}`).join(', '),vehicle:'Not assigned',date:$('client-delivery-date').value,service:$('client-order-service').value,notes:$('client-order-notes').value.trim(),status:'Initiated',createdAt:now(),timeline:[{status:'Initiated',date:now()}]};
-    // Keep the key across retries of the same form after a lost response.
-    const payload={pickup:record.pickup,dropoff:record.dropoff,origin:record.origin,destination:record.destination,
-      originLat:record.originLat,originLng:record.originLng,destLat:record.destLat,destLng:record.destLng,
-      products:record.products,date:record.date,service:record.service,paymentMethod:record.paymentMethod,
-      notes:record.notes,pickupPoint:record.pickupPoint};
-    const fingerprint=JSON.stringify(payload);
-    if(!pendingOrderRequest||pendingOrderRequest.fingerprint!==fingerprint)pendingOrderRequest={fingerprint,key:record.requestKey};
-    orderSubmitting=true;ordersRevision++;const submit=orderForm.querySelector('button[type="submit"]');submit.disabled=true;feedback.textContent='Saving order...';
-    try{
-      const data=await ordersRequest('',{...payload,requestKey:pendingOrderRequest.key});
-      serverOrders=[data.order,...serverOrders.filter(order=>order.id!==data.order.id)];pendingOrderRequest=null;
-      notify('New order submitted',`${data.order.id} was saved. Payment is pending.`);
-      orderForm.reset();products.replaceChildren();productNo=0;addProduct();$('client-delivery-date').value=localDay();refreshMap();updateOrderPrice();renderAll();location.hash='orders';
-    }catch(error){feedback.textContent=error.message||'Could not save this order. Check your connection and try again.';}
-    finally{orderSubmitting=false;submit.disabled=false;}
+    const existing=allOrders();existing.unshift(record);if(!safeWrite(ORDER_KEY,existing)){feedback.textContent='Could not save this order. Browser storage might be blocked or full.';return;}
+    notify('New order submitted',`${id} is ready for courier selection.`);
+    orderForm.reset();products.replaceChildren();productNo=0;addProduct();$('client-delivery-date').value=localDay();refreshMap();updateOrderPrice();renderAll();location.hash='orders';
   });
   orderForm.addEventListener('reset',()=>{setTimeout(()=>{products.replaceChildren();productNo=0;addProduct();$('client-delivery-date').value=localDay();resetAddressLookups();updatePaymentDetails();refreshMap();updateOrderPrice();$('client-order-feedback').textContent='';},0);});
   const profileFields={'profile-name':'name','profile-email':'email','profile-phone':'phone','profile-address':'address','profile-postal':'postal','profile-city':'city'};
   function fillProfile(){Object.entries(profileFields).forEach(([id,key])=>$(id).value=profile[key]||'');}
   fillProfile();
-  $('client-profile-form').addEventListener('submit',e=>{e.preventDefault();const feedback=$('profile-feedback');feedback.textContent='';for(const el of $('client-profile-form').querySelectorAll('input')){if(el.required || el.value)if(!checkControl(el)){feedback.textContent='Please check your contact details.';return;}}const updated={...profile};Object.entries(profileFields).forEach(([id,key])=>updated[key]=$(id).value.trim());if(!safeWrite(PROFILE_KEY,updated)){feedback.textContent='Unable to save your profile in this browser.';return;}profile=updated;
+  $('client-profile-form').addEventListener('submit',e=>{e.preventDefault();const feedback=$('profile-feedback');feedback.textContent='';for(const el of $('client-profile-form').querySelectorAll('input')){if(el.required || el.value)if(!checkControl(el)){feedback.textContent='Please check your contact details.';return;}}const updated={...profile};Object.entries(profileFields).forEach(([id,key])=>updated[key]=$(id).value.trim());if(!safeWrite(PROFILE_KEY,updated)){feedback.textContent='Unable to save your profile in this browser.';return;}const oldEmail=profile.email;profile=updated;
+    if(oldEmail.toLowerCase()!==updated.email.toLowerCase()){const records=allOrders();records.filter(o=>o.ownerEmail?.toLowerCase()===oldEmail.toLowerCase()).forEach(o=>o.ownerEmail=updated.email);safeWrite(ORDER_KEY,records);}
     try{sessionStorage.setItem(SESSION_KEY,JSON.stringify({email:updated.email,name:updated.name}));}catch{}
     updateUser();renderAll();feedback.style.color='var(--green)';feedback.textContent='Profile saved in this browser.';notify('Profile updated','Your contact information has been updated.');});
-  function onExternalUpdate(){loadOrders();}
+  function onExternalUpdate(){renderAll();}
   addEventListener('storage',event=>{if(event.key===ORDER_KEY)onExternalUpdate();});
   addEventListener('pageshow',onExternalUpdate);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)onExternalUpdate();});
-  showView();loadOrders();
+  showView();
 })();

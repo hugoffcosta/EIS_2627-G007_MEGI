@@ -67,7 +67,8 @@
 </span>
 </label>
 </div>
-<p id="availability-description" aria-live="polite">Go available to receive new orders. You will choose a vehicle for each order you accept.</p>
+<p id="availability-description" aria-live="polite">Go available and choose a vehicle to receive new orders.</p>
+<div id="active-session-vehicle" class="active-session-vehicle" hidden><strong id="active-session-vehicle-name"></strong><p id="active-session-vehicle-capacity" role="status" aria-live="polite"></p><small>Go unavailable before choosing another vehicle.</small></div>
 </section>
 <section class="home-active-orders" aria-labelledby="home-active-orders-title">
 <div class="home-active-heading"><h2 id="home-active-orders-title" class="technical">Active Orders <span id="home-active-orders-count">0</span></h2><a id="home-active-orders-all" href="#orders">View all &rarr;</a></div>
@@ -765,12 +766,17 @@
 <label class="work-mode-option"><input type="radio" name="work_mode" value="standard" required><span><strong>Standard</strong><span>Pickup at least 24 hours ahead.</span><small>Plan your routes and workload in advance.</small></span></label>
 </fieldset><p id="work-mode-feedback" class="field-error" role="status"></p><div class="dialog-actions"><button type="submit" class="next-button">Confirm work mode</button></div></form>
 </dialog>
-<dialog id="order-accept-dialog" class="courier-dialog" aria-labelledby="order-accept-title">
+<dialog id="order-vehicle-dialog" class="courier-dialog" aria-labelledby="order-vehicle-title">
+<div class="dialog-heading"><div><h2 id="order-vehicle-title">Choose your active vehicle</h2><p id="order-vehicle-summary" class="pod-hint"></p></div><button type="button" class="dialog-close" data-close-dialog aria-label="Close vehicle selection">&times;</button></div>
+<form id="order-vehicle-form" novalidate><fieldset class="vehicle-picker-fieldset"><legend>Available fleet</legend><div id="order-vehicle-options" class="vehicle-picker-options"></div></fieldset>
+<p id="order-vehicle-feedback" class="pod-feedback" role="status" aria-live="polite"></p>
+<p class="pod-hint">This vehicle will be used for all orders you accept while available. Active orders reserve capacity and must stay with their assigned vehicle.</p>
+<div class="dialog-actions"><button type="button" class="back-button" data-close-dialog>Cancel</button><button id="order-vehicle-confirm" type="submit" class="next-button" disabled>Go available</button></div></form></dialog>
+
+<dialog id="order-accept-dialog" class="courier-dialog compact-dialog" aria-labelledby="order-accept-title">
 <div class="dialog-heading"><div><h2 id="order-accept-title">Accept order</h2><p id="order-accept-summary" class="pod-hint"></p></div><button class="dialog-close" type="button" data-close-dialog aria-label="Close order confirmation">&times;</button></div>
 <form id="order-accept-form" novalidate>
-<fieldset class="vehicle-picker-fieldset"><legend>Choose a vehicle for this order</legend><div id="order-vehicle-options" class="vehicle-picker-options"></div></fieldset>
-<p class="pod-hint">Choose a vehicle each time you accept an order. Active orders reserve capacity on their assigned vehicle.</p>
-<div class="order-accept-vehicle"><p class="technical">Vehicle for this order</p><strong id="order-accept-vehicle"></strong><p id="order-accept-cargo" class="pod-hint"></p></div>
+<div class="order-accept-vehicle"><p class="technical">Active vehicle</p><strong id="order-accept-vehicle"></strong><p id="order-accept-cargo" class="pod-hint"></p></div>
 <div class="order-accept-capacity"><section><h3>Remaining now</h3><dl><div><dt>Weight</dt><dd id="order-accept-weight"></dd></div><div><dt>Volume</dt><dd id="order-accept-volume"></dd></div></dl></section><section><h3>After accepting</h3><dl><div><dt>Weight</dt><dd id="order-accept-weight-after"></dd></div><div><dt>Volume</dt><dd id="order-accept-volume-after"></dd></div></dl></section></div>
 <p id="order-accept-feedback" class="field-error" role="status" aria-live="polite"></p>
 <div class="dialog-actions"><button class="back-button" type="button" data-close-dialog>Back</button><button id="order-accept-confirm" class="next-button" type="submit">Accept order</button></div>
