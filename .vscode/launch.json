@@ -2,7 +2,13 @@
     "version": "0.2.0",
     "configurations": [
         {
-            "name": "Abrir Trustport (XAMPP)",
+            "name": "Trustport: abrir esta página (XAMPP)",
+            "type": "chrome",
+            "request": "launch",
+            "url": "http://localhost/EIS_2627-G007_MEGI/${fileBasename}"
+        },
+        {
+            "name": "Trustport: menu inicial (XAMPP)",
             "type": "chrome",
             "request": "launch",
             "url": "http://localhost/EIS_2627-G007_MEGI/menu_inicial.html"

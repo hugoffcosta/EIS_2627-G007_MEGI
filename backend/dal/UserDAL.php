@@ -263,4 +263,41 @@ class UserDAL
         );
         $stmt->execute([$userId, $companyId, $type, $message]);
     }
+    
+    // ------------------------------------------------------------------
+    // APROVAÇÃO DE STAFF (painel do admin)
+    // ------------------------------------------------------------------
+
+    /** Staff à espera de aprovação pelo admin. */
+    public function findPendingStaff(): array
+    {
+        return $this->db->query(
+            "SELECT sp.staff_id, sp.user_id, u.name, u.email, u.phone, u.nif, u.created_at, sp.approval_status
+             FROM staff_profile sp
+             JOIN user u ON u.user_id = sp.user_id
+             WHERE sp.approval_status = 'pending'
+             ORDER BY u.created_at"
+        )->fetchAll();
+    }
+
+    /** user_id de um membro do staff (para lhe enviar a notificação). */
+    public function findStaffUserId(int $staffId): ?int
+    {
+        $stmt = $this->db->prepare('SELECT user_id FROM staff_profile WHERE staff_id = ?');
+        $stmt->execute([$staffId]);
+        $id = $stmt->fetchColumn();
+        return $id === false ? null : (int) $id;
+    }
+
+    /** Aprova ou rejeita um membro do staff que ainda está pendente. Devolve true se mudou. */
+    public function setStaffApprovalStatus(int $staffId, string $status, int $adminId): bool
+    {
+        $stmt = $this->db->prepare(
+            "UPDATE staff_profile
+             SET approval_status = ?, approved_at = ?, admin_id = ?
+             WHERE staff_id = ? AND approval_status = 'pending'"
+        );
+        $stmt->execute([$status, $status === 'approved' ? date('Y-m-d H:i:s') : null, $adminId, $staffId]);
+        return $stmt->rowCount() > 0;
+    }
     }

@@ -547,4 +547,44 @@ class RegistrationService
         unset($v);
         return $vehicles;
     }
+    
+    // ------------------------------------------------------------------
+    // APROVAÇÃO DE STAFF (painel do admin)
+    // O staff só consegue fazer login depois de o admin o aprovar.
+    // ------------------------------------------------------------------
+
+    /** Lista o staff pendente (só o admin pode ver). */
+    public function listPendingStaff(): array
+    {
+        AuthService::requireRole('admin');
+        return ['staff' => $this->users->findPendingStaff()];
+    }
+
+    /** Aprova ou rejeita um membro do staff e envia-lhe uma notificação. */
+    public function decideStaff(int $staffId, string $decision, string $reason = ''): array
+    {
+        $session = AuthService::requireRole('admin');
+        $adminId = (int) $session['admin_id'];
+
+        if (!in_array($decision, ['approve', 'reject'], true)) {
+            throw new InvalidArgumentException('Invalid decision.');
+        }
+        $status = $decision === 'approve' ? 'approved' : 'rejected';
+        $reason = trim($reason);
+
+        Database::beginTransaction();
+        try {
+            if (!$this->users->setStaffApprovalStatus($staffId, $status, $adminId)) {
+                throw new DomainException('This request was already handled or no longer exists.');
+            }
+            $this->users->createNotification($this->users->findStaffUserId($staffId), null, 'approval', $status === 'approved'
+                ? 'Your staff registration was approved. You can now log in.'
+                : 'Your staff registration was not approved.' . ($reason !== '' ? " Reason: $reason" : ''));
+            Database::commit();
+            return ['status' => $status];
+        } catch (Throwable $e) {
+            Database::rollBack();
+            throw $e;
+        }
+    }
     }

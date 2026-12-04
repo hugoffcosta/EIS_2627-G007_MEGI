@@ -193,6 +193,8 @@ CREATE TABLE orders (
     order_id                INT AUTO_INCREMENT PRIMARY KEY,
     client_id               INT NOT NULL,
     origin_lat              DECIMAL(9,6) NOT NULL,
+    pickup_address          VARCHAR(255) NULL,               -- morada de recolha
+    dropoff_address         VARCHAR(255) NULL,               -- morada de entrega
     origin_long             DECIMAL(9,6) NOT NULL,
     dest_lat                DECIMAL(9,6) NOT NULL,
     dest_long               DECIMAL(9,6) NOT NULL,
@@ -209,6 +211,7 @@ CREATE TABLE orders (
     -- WP5: código de entrega (só obrigatório para equipas de 5)
     delivery_code           CHAR(6) NULL,
     code_validated_at       DATETIME NULL,
+        notes                   VARCHAR(500) NULL,               -- observações do cliente
     created_at              DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (client_id) REFERENCES client_profile(client_id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
@@ -426,6 +429,12 @@ INSERT INTO orders (order_id, client_id, origin_lat, origin_long, dest_lat, dest
 INSERT INTO orders (order_id, client_id, origin_lat, origin_long, dest_lat, dest_long, distance_km, expected_delivery_time, service_type, price, order_status, attempt, actual_weight_kg, rto_fee, rto_reason) VALUES
 (4, 2, 41.151600, -8.674500, 41.178000, -8.596000, 9.50, '2026-11-24 15:00:00', 'standard', 6.66, 'rto', 1, 6.00, 5.24,
  'Peso real (6,00 kg) superior ao declarado (1,20 kg). Diferença de preço: 1,44 EUR + distância origem-destino: 3,80 EUR.');
+
+-- Moradas das encomendas de teste
+UPDATE orders SET pickup_address = 'FEUP, Rua Dr. Roberto Frias, Porto',  dropoff_address = 'Avenida dos Aliados, Porto' WHERE order_id = 1;
+UPDATE orders SET pickup_address = 'Avenida dos Aliados, Porto',          dropoff_address = 'Rotunda da Boavista, Porto' WHERE order_id = 2;
+UPDATE orders SET pickup_address = 'Rotunda da Boavista, Porto',          dropoff_address = 'Avenida do Brasil, Foz do Douro, Porto' WHERE order_id = 3;
+UPDATE orders SET pickup_address = 'Avenida do Brasil, Foz do Douro, Porto', dropoff_address = 'FEUP, Rua Dr. Roberto Frias, Porto' WHERE order_id = 4;
 
 INSERT INTO order_product (order_id, product_id, quantity) VALUES
 (1, 1, 1),

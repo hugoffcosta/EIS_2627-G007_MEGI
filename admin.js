@@ -547,3 +547,96 @@ function syncPayrollKPI() {
 
 // Inicializar cálculo salarial assim que a página abre
 document.addEventListener('DOMContentLoaded', syncPayrollKPI);
+// ==========================================================
+// Sprint 2: STAFF APPROVALS LIGADO À BASE DE DADOS
+// Substitui as linhas de exemplo da tabela #staff-table pelo staff pendente
+// e envia a decisão (aprovar/rejeitar) para o servidor.
+// ==========================================================
+(() => {
+    'use strict';
+
+    const API = 'backend/api/auth.php';
+    const table = document.getElementById('staff-table');
+    const tbody = table ? table.querySelector('tbody') : null;
+    if (!tbody) return;
+
+    const badge = document.getElementById('pending-count');
+    const emptyMsg = document.getElementById('no-staff-msg');
+    const kpiTrend = document.querySelector('#kpi-staff + .kpi-trend');
+
+    const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+    // Atualiza o número no menu lateral, o aviso do dashboard e a mensagem "sem pedidos"
+    function updateCounters(total) {
+        if (badge) {
+            badge.innerText = total;
+            badge.style.display = total > 0 ? '' : 'none';
+        }
+        if (kpiTrend) kpiTrend.innerText = `${total} pending approval`;
+        table.style.display = total > 0 ? '' : 'none';
+        if (emptyMsg) emptyMsg.style.display = total > 0 ? 'none' : 'block';
+    }
+
+    function render(staff) {
+        tbody.innerHTML = staff.map(s => `
+            <tr id="staff-row-${esc(s.staff_id)}">
+                <td>${esc(s.name)}</td>
+                <td>${esc(s.email)}</td>
+                <td>${esc(s.nif || '—')}</td>
+                <td>${esc(String(s.created_at || '').slice(0, 10))}</td>
+                <td><span class="badge-status pending">Pending</span></td>
+                <td>
+                    <button class="btn-action approve" data-staff-action="approve" data-id="${esc(s.staff_id)}" data-name="${esc(s.name)}"><i class="fa-solid fa-check"></i> Approve</button>
+                    <button class="btn-action reject" data-staff-action="reject" data-id="${esc(s.staff_id)}" data-name="${esc(s.name)}"><i class="fa-solid fa-xmark"></i> Reject</button>
+                </td>
+            </tr>`).join('');
+        updateCounters(staff.length);
+    }
+
+    async function loadStaff() {
+        try {
+            const response = await fetch(`${API}?action=pending_staff`);
+            const data = await response.json();
+            if (!response.ok || !data.ok) throw new Error(data.error || 'Could not load the staff requests.');
+            render(data.staff);
+        } catch (error) {
+            tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;padding:20px;color:#b91c1c;">${esc(error.message)}</td></tr>`;
+        }
+    }
+
+    async function decide(button) {
+        const { staffAction, id, name } = button.dataset;
+        let reason = '';
+        if (staffAction === 'reject') {
+            reason = prompt(`Are you sure you want to REJECT the registration of "${name}"?\n\nReason (optional):`);
+            if (reason === null) return;
+        } else if (!confirm(`Are you sure you want to APPROVE the registration of "${name}"?`)) {
+            return;
+        }
+        button.disabled = true;
+        try {
+            const response = await fetch(`${API}?action=decide_staff`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ id: Number(id), decision: staffAction, reason })
+            });
+            const result = await response.json();
+            if (!response.ok || !result.ok) { alert(result.error || 'The operation failed.'); return; }
+            alert(staffAction === 'approve'
+                ? `Staff member "${name}" was approved successfully!`
+                : `The registration of "${name}" was rejected.`);
+            loadStaff();
+        } catch (error) {
+            alert('Could not reach the server. Check that Apache and MySQL are running in XAMPP.');
+        } finally {
+            button.disabled = false;
+        }
+    }
+
+    tbody.addEventListener('click', event => {
+        const button = event.target.closest('[data-staff-action]');
+        if (button) decide(button);
+    });
+
+    loadStaff();
+})();

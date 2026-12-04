@@ -93,6 +93,20 @@ try {
         );
         respond(200, ['ok' => true] + $result);
     }
+        // ---- APROVAÇÃO DE STAFF PELO ADMIN (só com sessão de admin) ----
+    if ($method === 'GET' && $action === 'pending_staff') {
+        respond(200, ['ok' => true] + (new RegistrationService())->listPendingStaff());
+    }
+
+    if ($method === 'POST' && $action === 'decide_staff') {
+        $data = json_decode(file_get_contents('php://input'), true) ?? [];
+        $result = (new RegistrationService())->decideStaff(
+            (int) ($data['id'] ?? 0),
+            (string) ($data['decision'] ?? ''),
+            (string) ($data['reason'] ?? '')
+        );
+        respond(200, ['ok' => true] + $result);
+    }
     respond(404, ['ok' => false, 'error' => 'Endpoint not found.']);
 
 } catch (PDOException $e) {
