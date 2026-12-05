@@ -227,6 +227,37 @@ class RegistrationService
     // AUXILIARES
     // ------------------------------------------------------------------
 
+    /** Adds vehicles for the authenticated courier; staff must approve each vehicle. */
+    public function registerCourierVehicles(array $post, array $files): array
+    {
+        $session = AuthService::requireRole('courier');
+        $courier = $this->users->findCourierAccount((int) $session['user_id']);
+        if (!$courier || $courier['approval_status'] !== 'approved') {
+            throw new DomainException('Only approved couriers can register vehicles.');
+        }
+        $vehicles = $this->readVehicles($post, $files);
+        if (!$vehicles) throw new InvalidArgumentException('Add at least one vehicle.');
+        if (count($vehicles) > 20) throw new InvalidArgumentException('Submit no more than 20 vehicles at a time.');
+        $ids = [];
+        try {
+            $vehicles = $this->saveVehicleDocuments($vehicles);
+            Database::beginTransaction();
+            foreach ($vehicles as $vehicle) {
+                // This form registers the courier's own vehicles, even when company-affiliated.
+                $vehicle['company_id'] = null;
+                $id = $this->vehicles->create($vehicle);
+                $this->vehicles->linkToCourier((int) $courier['courier_id'], $id);
+                $ids[] = $id;
+            }
+            Database::commit();
+        } catch (Throwable $e) {
+            Database::rollBack();
+            $this->files->deleteSaved();
+            throw $e;
+        }
+        return ['vehicle_ids' => $ids, 'vehicles' => count($ids), 'status' => 'pending'];
+    }
+
     /** Password: 8+ caracteres, uma maiúscula e um número (igual ao formulário). */
     private function validatePassword(string $password, string $confirm): void
     {
@@ -316,14 +347,14 @@ class RegistrationService
         return $result;
     }
 
-    /** Guarda os documentos de cada veículo e troca os ficheiros pelos caminhos guardados. */
+    /** Reads vehicle documents for transactional SQL storage in VehicleDAL::create(). */
     private function saveVehicleDocuments(array $vehicles): array
     {
         foreach ($vehicles as $i => $vehicle) {
             $n = $i + 1;
-            $vehicles[$i]['registration_doc'] = $this->files->save($vehicle['files']['registration_doc'], 'vehicles', "Vehicle $n registration certificate");
-            $vehicles[$i]['inspection_doc']   = $this->files->save($vehicle['files']['inspection_doc'], 'vehicles', "Vehicle $n inspection certificate");
-            $vehicles[$i]['insurance_doc']    = $this->files->save($vehicle['files']['insurance_doc'], 'vehicles', "Vehicle $n insurance certificate");
+            $vehicles[$i]['registration_doc'] = $this->files->readForDatabase($vehicle['files']['registration_doc'], "Vehicle $n registration certificate");
+            $vehicles[$i]['inspection_doc']   = $this->files->readForDatabase($vehicle['files']['inspection_doc'], "Vehicle $n inspection certificate");
+            $vehicles[$i]['insurance_doc']    = $this->files->readForDatabase($vehicle['files']['insurance_doc'], "Vehicle $n insurance certificate");
             unset($vehicles[$i]['files']);
         }
         return $vehicles;

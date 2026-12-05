@@ -24,9 +24,12 @@ function respond(int $status, array $body): void
 
 $method = $_SERVER['REQUEST_METHOD'];
 $action = $_GET['action'] ?? '';
-$auth   = new AuthService();
 
 try {
+    $auth = new AuthService();
+    if ($method === 'POST' && $action === 'register_vehicle') {
+        respond(201, ['ok' => true] + (new RegistrationService())->registerCourierVehicles($_POST, $_FILES));
+    }
     // ---- LOGIN ----
     if ($method === 'POST' && $action === 'login') {
         $data = json_decode(file_get_contents('php://input'), true) ?? [];
@@ -110,6 +113,7 @@ try {
     respond(404, ['ok' => false, 'error' => 'Endpoint not found.']);
 
 } catch (PDOException $e) {
+    error_log(sprintf('Auth API [%s] database error: %s', $action, $e->getMessage()));
     // Erro da base de dados (tem de vir antes de RuntimeException, porque é um tipo dela)
     respond(500, ['ok' => false, 'error' => 'Database error. Check that MySQL is running.']);
 } catch (InvalidArgumentException $e) {

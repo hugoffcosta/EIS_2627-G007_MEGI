@@ -17,6 +17,30 @@ document.querySelectorAll('[data-initials]').forEach(node => node.textContent = 
 document.querySelectorAll('[data-courier-id]').forEach(node => node.textContent = courierCode);
 const profileValues = {name:courierUser.name,email:courierUser.email,phone:courierUser.phone,nif:courierUser.nif,birth:courierUser.birth_date?.split('-').reverse().join('-'),citizen:courierUser.cc_number,address:courierUser.address,postal:courierUser.postal_code,city:''};
 document.querySelectorAll('[data-value]').forEach(node => {if(Object.hasOwn(profileValues,node.dataset.value))node.textContent=profileValues[node.dataset.value]||'';});
+async function refreshCourierFleet(){
+const fleetList=document.querySelector('.fleet-list');
+try {
+    const response=await fetch('backend/api/orders.php?action=fleet',{cache:'no-store'}),data=await response.json();
+    if(!response.ok||!data.ok)throw Error(data.error||'Could not load your fleet.');
+    fleetList.replaceChildren();
+    for(const vehicle of data.vehicles){
+        const card=document.createElement('article');card.className='fleet-vehicle';
+        card.dataset.vehicleId=String(vehicle.vehicle_id);card.dataset.approved=String(vehicle.approval_status==='approved'&&['available','in_use'].includes(vehicle.operational_status));
+        card.dataset.maxWeight=String(vehicle.max_weight_kg);card.dataset.maxVolume=String(vehicle.max_vol_m3);
+        const identity=document.createElement('div');identity.className='vehicle-identity';
+        const name=document.createElement('h3');name.textContent=[vehicle.brand,vehicle.model].filter(Boolean).join(' ');
+        const plate=document.createElement('p');plate.className='plate';plate.textContent=vehicle.license_plate;
+        const badge=document.createElement('span');badge.className='status-badge';badge.textContent=vehicle.approval_status;
+        const capacity=document.createElement('p');capacity.className='vehicle-capacity';capacity.textContent=vehicle.max_weight_kg+' kg · '+vehicle.max_vol_m3+' m³';
+        identity.append(badge,name,plate);card.append(identity,capacity);fleetList.append(card);
+    }
+    if(!data.vehicles.length)fleetList.textContent='No vehicles are assigned to your account or company.';
+} catch(error){fleetList.textContent=error.message;}
+window.dispatchEvent(new CustomEvent('cms:fleet-updated'));
+}
+await refreshCourierFleet();
+window.addEventListener('focus',refreshCourierFleet);
+setInterval(()=>{if(!document.hidden)refreshCourierFleet();},15000);
 document.documentElement.style.visibility = '';
 
 // Sprint 2: o logout termina também a sessão no servidor
@@ -99,7 +123,7 @@ document.addEventListener('click', async event => {
 (() => {
     'use strict';
 
-    // Multi-vehicle forms; requests remain in memory until a backend is connected.
+    // Multi-vehicle requests are submitted to SQL for staff approval.
     function mountVehicleBatch(root) {
         const list=root.querySelector('[data-vehicle-list]');
         const template=list.querySelector('.vehicle-batch-card').cloneNode(true);
@@ -340,14 +364,26 @@ document.addEventListener('click', async event => {
         batch.root.addEventListener('cms:vehicle-removed',event=>{
             for(let index=fields.length-1;index>=0;index--)if(event.detail.card.contains(fields[index]))fields.splice(index,1);
         });
-        form.addEventListener('submit', event => {
-            event.preventDefault();
+        const registrationFeedback=document.createElement('p');registrationFeedback.className='profile-feedback';registrationFeedback.setAttribute('role','status');form.append(registrationFeedback);
+        let submitting=false;
+        form.addEventListener('submit', async event => {
+            event.preventDefault();if(submitting)return;
             const invalid = fields.filter(field => !validate(field));
             if (invalid.length) { focusInput(invalid[0]); return; }
-            const vehicles=batch.records();
-            form.vehicleRegistrationRequest={vehicles,submittedAt:new Date().toISOString()};
-            document.getElementById('courier-vehicle-registration-success').showModal();
-            window.dispatchEvent(new CustomEvent('cms:notification',{detail:{type:'vehicle',title:'Vehicle request submitted',message:document.getElementById('courier-vehicle-success-message').textContent,target:'fleet'}}));
+            const payload=new FormData(form),button=form.querySelector('button[type="submit"]');
+            submitting=true;if(button)button.disabled=true;registrationFeedback.textContent='Submitting vehicles for staff review…';
+            try {
+                const response=await fetch('backend/api/auth.php?action=register_vehicle',{method:'POST',body:payload}),data=await response.json();
+                if(!response.ok||!data.ok)throw Error(data.error||'Could not submit the vehicles.');
+                const message=data.vehicles+' vehicle(s) saved and sent for staff approval. They remain unavailable until approved.';
+                registrationFeedback.textContent=message;
+                document.getElementById('courier-vehicle-success-message').textContent=message;
+                document.getElementById('courier-vehicle-registration-success').showModal();
+                form.reset();form.querySelectorAll('input[type="file"]').forEach(field=>field.dispatchEvent(new Event('change',{bubbles:true})));
+                await refreshCourierFleet();
+                window.dispatchEvent(new CustomEvent('cms:notification',{detail:{type:'vehicle',title:'Vehicle request submitted',message,target:'fleet'}}));
+            }catch(error){registrationFeedback.textContent=error.message||'Could not reach the server.';}
+            finally{submitting=false;if(button)button.disabled=false;}
         });
     }
 
@@ -633,7 +669,7 @@ document.addEventListener('click', async event => {
         if(type==='standard'){pickup.setDate(pickup.getDate()+2+index*2);pickup.setHours(9+index,0,0,0);}
         if(type==='express'&&index>0){pickup.setDate(new Date().getDate()+index*2);pickup.setHours(index===2?23:14,0,0,0);}
         const expectedDelivery=new Date(pickup.getTime()+hours(type==='express'?2:3));
-        return {...order,requestKey:`proposal-${index+1}-${type}`,serviceType:type,earnings:type==='express'?Math.round(order.earnings*1.25*100)/100:order.earnings,pickupAt:pickup.toISOString(),expectedDeliveryAt:expectedDelivery.toISOString(),date:localDateKey(expectedDelivery)};
+        return {...order,requestKey:`proposal-${index+1}-${type}`,serviceType:type,earnings:type==='express'?Math.round(order.earnings*1.4*100)/100:order.earnings,pickupAt:pickup.toISOString(),expectedDeliveryAt:expectedDelivery.toISOString(),date:localDateKey(expectedDelivery)};
     }));
     function catalog() {
         const value = read(catalogKey), seen = new Set();
@@ -980,6 +1016,18 @@ document.addEventListener('click', async event => {
             }
         }
         if(action==='cancelled'&&(!cancellationReasons.has(cancellation?.reason)||typeof cancellation?.note!=='string'||cancellation.note.length>1000))return false;
+        if(order.databaseId&&action!=='reject') {
+            const endpoint=action==='accept'?'accept':'status';
+            const body=action==='accept'?{order_id:order.databaseId,vehicle_id:Number(vehicleId)}:{order_id:order.databaseId,status:action};
+            const response=await fetch('backend/api/orders.php?action='+endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),data=await response.json();
+            if(!response.ok||!data.ok){
+                const message=data.error||'Could not update this order.';
+                feedback.textContent=message;$('order-accept-feedback').textContent=message;$('order-status-error').textContent=message;return false;
+            }
+            await loadCourierOrders();await loadAvailableOrders();
+            notify({type:'order',title:action==='accept'?'Delivery accepted':'Order updated',message:'ORD-'+order.databaseId+' was updated.',target:'orders',orderId:'ORD-'+order.databaseId});
+            return true;
+        }
         const commit=()=>{
             const s=state();
             if(action==='accept' || action==='reject') {
@@ -1608,6 +1656,25 @@ document.addEventListener('click', async event => {
         } finally {availableLoading=false;}
     }
 
+    let courierOrdersLoading=false;
+    async function loadCourierOrders(){
+        if(courierOrdersLoading)return;courierOrdersLoading=true;
+        try{
+            const response=await fetch('backend/api/orders.php?action=courier_mine',{cache:'no-store'}),data=await response.json();
+            if(!response.ok||!data.ok)throw Error(data.error||'Could not load your orders.');
+            const current=state(),active=[],history=[];
+            for(const row of data.orders){
+                const phase=row.courier_phase||({delivered:'completed',cancelled:'cancelled',in_transit:'in_transit'}[row.order_status])||'initiated';
+                const order={...serverOffer(row),id:'ORD-'+row.order_id,vehicleId:String(row.vehicle_id||''),vehicle:[row.vehicle_name,row.license_plate].filter(Boolean).join(' · '),statusUpdatedAt:String(row.status_updated_at||row.created_at).replace(' ','T')};
+                if(['completed','cancelled'].includes(phase))history.push({order,status:orderStatuses.get(phase),completedAt:order.statusUpdatedAt});
+                else active.push({order,phase});
+            }
+            current.handled=Object.fromEntries(Object.entries(current.handled).filter(([,value])=>value==='rejected'));
+            current.activeOrders=active;current.history=history;
+            if(!active.some(item=>item.order.id===current.selectedOrderId))current.selectedOrderId=active[0]?.order.id||null;
+            write(key,current);render();
+        }catch(error){feedback.textContent=error.message;}finally{courierOrdersLoading=false;}
+    }
     restoreOrderSession();
     available.checked=false;
     if(currentWorkMode()&&savedCourierSession.available===true) {
@@ -1625,16 +1692,17 @@ document.addEventListener('click', async event => {
             notify({type:'order',title:'New delivery offer',message:`${offer.origin} \u2192 ${offer.destination} | ${serviceName(offer)} | ${euros(offer.earnings)}`,target:'home'});
         }
     }
+    window.addEventListener('cms:fleet-updated',render);
     window.addEventListener('cms:orders-updated',()=>{render();notifyNewOffers();});
     window.addEventListener('pageshow',render);
     render();
     notifyNewOffers();
     setTimeout(maybePromptWorkMode,0);
     setInterval(maybePromptWorkMode,30000);
-    loadAvailableOrders();
-    setInterval(loadAvailableOrders,15000);   // novas encomendas pagas aparecem sem recarregar a página
+    loadAvailableOrders();loadCourierOrders();
+    setInterval(()=>{if(!document.hidden){loadAvailableOrders();loadCourierOrders();}},5000);   // novas encomendas pagas aparecem sem recarregar a página
     document.addEventListener('visibilitychange',()=>{if(!document.hidden){render();maybePromptWorkMode();}});
-    window.addEventListener('focus',()=>{render();maybePromptWorkMode();});
+    window.addEventListener('focus',()=>{loadCourierOrders();loadAvailableOrders();render();maybePromptWorkMode();});
 })();
 
 

@@ -5,7 +5,8 @@
  * Regras do enunciado (secção 5, "Courier Order Pricing Model"):
  *   Peso volumétrico (kg) = Volume (m3) x 200
  *   Peso faturável (kg)   = MAX(peso real total, peso volumétrico total)
- *   Preço = Fee_base + Distância_km x Rate_km + Peso faturável x Rate_kg
+ *   Standard = 3,50 + distancia por escaloes (0,60/0,45) + peso por escaloes (0,15/0,08/0,04).
+ *   Express = Standard x 1,40. Divisao: estafeta 80%, TrustPort 20%.
  *
  * A distância é a distância por ESTRADA entre origem e destino, pedida pelo servidor
  * à API OSRM (OpenStreetMap). O preço é sempre calculado aqui, no servidor:
@@ -20,6 +21,7 @@ require_once __DIR__ . '/AuthService.php';
 class OrderService
 {
     private const VOLUMETRIC_FACTOR = 200;   // 1 m3 = 200 kg (enunciado, secção 5.1)
+    private const COURIER_SHARE = 0.80;
     private const OSRM_URL = 'https://router.project-osrm.org/route/v1/driving/';
     private const SERVICE_MAP = ['standard' => 'standard', 'express' => 'express', 'priority' => 'express'];
 
@@ -100,6 +102,8 @@ class OrderService
         $rows = $this->orders->findByClient((int) $session['client_id']);
 
         foreach ($rows as &$row) {
+            $row = $row + $this->orders->findMetadata((int) $row['order_id']);
+            $row['events'] = $this->orders->findEvents((int) $row['order_id']);
             $row['products'] = $this->orders->findProducts((int) $row['order_id']);
             $weight = $volume = 0.0;
             foreach ($row['products'] as $p) {
@@ -111,6 +115,114 @@ class OrderService
         }
         unset($row);
         return $rows;
+    }
+
+    public function fleet(): array
+    {
+        $session = AuthService::requireRole('courier');
+        return array_map(static fn(array $v): array => [
+            'vehicle_id' => (int) $v['vehicle_id'], 'license_plate' => $v['license_plate'],
+            'brand' => $v['brand'], 'model' => $v['model'],
+            'approval_status' => $v['approval_status'], 'operational_status' => $v['operational_status'],
+            'max_weight_kg' => (float) $v['max_weight_kg'], 'max_vol_m3' => (float) $v['max_vol_m3'],
+        ], $this->orders->findFleet((int) $session['courier_id']));
+    }
+
+    public function courierOrders(): array
+    {
+        $session = AuthService::requireRole('courier');
+        $rows = $this->orders->findByCourier((int) $session['courier_id']);
+        foreach ($rows as &$row) {
+            $id = (int) $row['order_id'];
+            $row += $this->orders->findMetadata($id);
+            $row['events'] = $this->orders->findEvents($id);
+            $products = $this->orders->findProducts($id);
+            $row['origin_lng'] = $row['origin_long'];
+            $row['dest_lng'] = $row['dest_long'];
+            $row['total_weight_kg'] = $row['total_volume_m3'] = 0;
+            $cargo = [];
+            foreach ($products as $p) {
+                $row['total_weight_kg'] += (float) $p['weight_kg'] * (int) $p['quantity'];
+                $row['total_volume_m3'] += (float) $p['volume_m3'] * (int) $p['quantity'];
+                $cargo[] = $p['quantity'] . ' x ' . $p['description'];
+            }
+            $row['cargo'] = implode(', ', $cargo);
+        }
+        return $rows;
+    }
+
+    public function accept(int $orderId, int $vehicleId): void
+    {
+        $session = AuthService::requireRole('courier');
+        $courierId = (int) $session['courier_id'];
+        $account = (new UserDAL())->findCourierAccount((int) $session['user_id']);
+        if (!$account || $account['approval_status'] !== 'approved') {
+            throw new DomainException('Only approved couriers can accept orders.');
+        }
+        Database::beginTransaction();
+        try {
+            $order = $this->orders->lockOrder($orderId);
+            if (!$order || $order['order_status'] !== 'paid') {
+                throw new DomainException('This order is no longer available.');
+            }
+            $metadata = $this->orders->findMetadata($orderId);
+            if (($metadata['payment_status'] ?? '') !== 'approved') {
+                throw new DomainException('This order has not been paid.');
+            }
+            $vehicle = $this->orders->lockVehicle($vehicleId);
+            $allowed = array_column($this->orders->findFleet($courierId), 'vehicle_id');
+            if (!$vehicle || !in_array($vehicleId, array_map('intval', $allowed), true)
+                || $vehicle['approval_status'] !== 'approved'
+                || !in_array($vehicle['operational_status'], ['available', 'in_use'], true)) {
+                throw new DomainException('Choose an approved vehicle assigned to you or your company.');
+            }
+            $load = $this->orders->findVehicleLoad($vehicleId);
+            foreach ($this->orders->findProducts($orderId) as $p) {
+                $load['weight'] += (float) $p['weight_kg'] * (int) $p['quantity'];
+                $load['volume'] += (float) $p['volume_m3'] * (int) $p['quantity'];
+            }
+            if ($load['weight'] > (float) $vehicle['max_weight_kg'] + 0.000001
+                || $load['volume'] > (float) $vehicle['max_vol_m3'] + 0.000001) {
+                throw new DomainException('This vehicle has insufficient remaining capacity.');
+            }
+            $this->orders->assign($orderId, $courierId, $vehicleId, $this->courierNow());
+            Database::commit();
+        } catch (Throwable $e) { Database::rollBack(); throw $e; }
+    }
+
+    private function courierNow(): string
+    {
+        return (new DateTimeImmutable('now', new DateTimeZone('Europe/Lisbon')))->format('Y-m-d H:i:s');
+    }
+
+    public function updateStatus(int $orderId, string $phase): void
+    {
+        $session = AuthService::requireRole('courier');
+        $statuses = ['picked_up' => 'in_transit', 'in_transit' => 'in_transit',
+                     'delivery_day' => 'in_transit', 'completed' => 'delivered', 'cancelled' => 'cancelled'];
+        if (!isset($statuses[$phase])) throw new InvalidArgumentException('Choose a valid order status.');
+        Database::beginTransaction();
+        try {
+            $order = $this->orders->lockOrder($orderId);
+            $metadata = $this->orders->findMetadata($orderId);
+            if (!$order || (int) ($metadata['courier_id'] ?? 0) !== (int) $session['courier_id']) {
+                throw new DomainException('This order is not assigned to you.');
+            }
+            if ($order['courier_phase'] === $phase) { Database::commit(); return; }
+            if (!in_array($order['order_status'], ['assigned', 'in_transit'], true)) {
+                throw new DomainException('This order can no longer be updated.');
+            }
+            $ranks = ['initiated'=>0, 'picked_up'=>1, 'in_transit'=>2, 'delivery_day'=>3, 'completed'=>4];
+            if ($phase !== 'cancelled' && $ranks[$phase] < ($ranks[$order['courier_phase'] ?? 'initiated'] ?? 0)) {
+                throw new DomainException('The order cannot return to an earlier status.');
+            }
+            if ($phase === 'completed' && $order['service_type'] === 'standard'
+                && $order['expected_delivery_time'] > $this->courierNow()) {
+                throw new DomainException('Standard delivery cannot be completed before the earliest delivery time.');
+            }
+            $this->orders->updateCourierStatus($orderId, (int) $session['courier_id'], $phase, $statuses[$phase], $this->courierNow());
+            Database::commit();
+        } catch (Throwable $e) { Database::rollBack(); throw $e; }
     }
 
     /** Cancela uma encomenda que ainda não foi paga. */
@@ -189,7 +301,12 @@ class OrderService
             ));
         }
 
+        $service = self::SERVICE_MAP[strtolower(trim((string) ($data['service_type'] ?? 'standard')))] ?? null;
+        if ($service === null) {
+            throw new InvalidArgumentException('Choose a valid service type.');
+        }
         $order = [
+            'service_type' => $service,
             'origin'       => $origin,
             'dest'         => $dest,
             'products'     => $clean,
@@ -205,10 +322,6 @@ class OrderService
         $dropoff = trim((string) ($data['dropoff_address'] ?? ''));
         if ($pickup === '' || $dropoff === '' || mb_strlen($pickup) > 255 || mb_strlen($dropoff) > 255) {
             throw new InvalidArgumentException('Pickup and delivery addresses are required (up to 255 characters).');
-        }
-        $service = self::SERVICE_MAP[strtolower(trim((string) ($data['service_type'] ?? 'standard')))] ?? null;
-        if ($service === null) {
-            throw new InvalidArgumentException('Choose a valid service type.');
         }
         $pickupValue = (string) ($data['pickup_at'] ?? '');
         $timezone = new DateTimeZone('Europe/Lisbon');
@@ -266,30 +379,42 @@ class OrderService
         if ($pricing === null) {
             throw new RuntimeException('Prices are not configured yet. Please contact the administrator.', 500);
         }
-        $feeBase = (float) $pricing['fee_base'];
-        $rateKm  = (float) $pricing['rate_km'];
-        $rateKg  = (float) $pricing['rate_kg'];
-
         $route = $this->roadDistance($order['origin'], $order['dest']);
-        $km    = round($route['km'], 2);
+        return $this->calculatePrice($order, $pricing, round($route['km'], 2))
+            + ['distance_source' => $route['source']];
+    }
 
+    /** Progressive tiers; only the quantity above each boundary uses the next rate. */
+    private function calculatePrice(array $order, array $pricing, float $km): array
+    {
+        $feeBase = (float) $pricing['fee_base'];
         $volumetric = $order['total_volume'] * self::VOLUMETRIC_FACTOR;
         $chargeable = max($order['total_weight'], $volumetric);
-
-        $distanceCharge = round($km * $rateKm, 2);
-        $weightCharge   = round($chargeable * $rateKg, 2);
-        $total          = round($feeBase + $distanceCharge + $weightCharge, 2);
+        $distanceCharge = round(min($km, 50) * (float) $pricing['rate_km']
+            + max(0, $km - 50) * (float) $pricing['rate_km_after_50'], 2);
+        $weightCharge = round(min($chargeable, 50) * (float) $pricing['rate_kg']
+            + min(max(0, $chargeable - 50), 450) * (float) $pricing['rate_kg_after_50']
+            + max(0, $chargeable - 500) * (float) $pricing['rate_kg_after_500'], 2);
+        $standard = round($feeBase + $distanceCharge + $weightCharge, 2);
+        $multiplier = $order['service_type'] === 'express' ? (float) $pricing['express_multiplier'] : 1.0;
+        $total = round($standard * $multiplier, 2);
 
         return [
             'distance_km'           => $km,
-            'distance_source'       => $route['source'],     // 'osrm' ou 'straight_line'
             'total_weight_kg'       => round($order['total_weight'], 3),
             'total_volume_m3'       => round($order['total_volume'], 4),
             'volumetric_weight_kg'  => round($volumetric, 2),
             'chargeable_weight_kg'  => round($chargeable, 2),
             'fee_base'              => $feeBase,
-            'rate_km'               => $rateKm,
-            'rate_kg'               => $rateKg,
+            'rate_km'               => (float) $pricing['rate_km'],
+            'rate_km_after_50'      => (float) $pricing['rate_km_after_50'],
+            'rate_kg'               => (float) $pricing['rate_kg'],
+            'rate_kg_after_50'      => (float) $pricing['rate_kg_after_50'],
+            'rate_kg_after_500'     => (float) $pricing['rate_kg_after_500'],
+            'service_type'          => $order['service_type'],
+            'service_multiplier'    => $multiplier,
+            'standard_price'        => $standard,
+            'service_surcharge'     => round($total - $standard, 2),
             'distance_charge'       => $distanceCharge,
             'weight_charge'         => $weightCharge,
             'price'                 => $total,
@@ -298,8 +423,7 @@ class OrderService
 
     /**
      * Distância por estrada (km) pedida à API OSRM.
-     * Se o OSRM não responder (sem internet ou serviço em baixo), usa a distância em linha reta
-     * e avisa ('straight_line'), para a demonstração não ficar bloqueada.
+     * Sem uma rota OSRM valida, nao calcula nem cobra com distancia em linha reta.
      */
     private function roadDistance(array $origin, array $dest): array
     {
@@ -329,17 +453,7 @@ class OrderService
         if (($data['code'] ?? '') === 'Ok' && isset($data['routes'][0]['distance'])) {
             return ['km' => $data['routes'][0]['distance'] / 1000, 'source' => 'osrm'];
         }
-        return ['km' => $this->haversineKm($origin, $dest), 'source' => 'straight_line'];
-    }
-
-    /** Distância em linha reta entre dois pontos GPS (fórmula de Haversine). */
-    private function haversineKm(array $a, array $b): float
-    {
-        $rad  = M_PI / 180;
-        $dLat = ($b[0] - $a[0]) * $rad;
-        $dLng = ($b[1] - $a[1]) * $rad;
-        $h = sin($dLat / 2) ** 2 + cos($a[0] * $rad) * cos($b[0] * $rad) * sin($dLng / 2) ** 2;
-        return 6371 * 2 * atan2(sqrt($h), sqrt(1 - $h));
+        throw new RuntimeException('Could not calculate the road distance using OSRM. Please try again.', 502);
     }
 
     // ------------------------------------------------------------------
@@ -437,8 +551,8 @@ class OrderService
 
         if ($status === 'succeeded') {
             $price      = (float) $payment['price'];
-            $courier    = round($price / 2, 2);          // 50% para o estafeta
-            $commission = round($price - $courier, 2);   // 50% para a Trustport
+            $courier    = round($price * self::COURIER_SHARE, 2); // 80% para o estafeta
+            $commission = round($price - $courier, 2);           // 20% para a TrustPort; resto exato em centimos
 
             Database::beginTransaction();
             try {

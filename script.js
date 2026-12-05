@@ -439,15 +439,24 @@ function toggleDetailsMap(id, lat1, lon1, lat2, lon2, originName, destName) {
         tbody.innerHTML = html || '<tr><td colspan="6" style="text-align:center;padding:30px;color:#64748b;">No pending requests.</td></tr>';
     }
 
-    async function loadApprovals() {
+    let approvalsLoading=false,approvalDecision=false,lastApprovals='';
+    async function loadApprovals(force=false) {
+        if(approvalsLoading||(approvalDecision&&!force))return;approvalsLoading=true;
         try {
-            const response = await fetch(`${API}?action=pending`);
+            const response = await fetch(`${API}?action=pending`,{cache:'no-store'});
             const data = await response.json();
             if (!response.ok || !data.ok) throw new Error(data.error || 'Could not load the pending requests.');
-            render(data);
+            const snapshot=JSON.stringify(data);
+            if(snapshot!==lastApprovals){
+                const opened=tbody.querySelector('.details-row.active')?.id;
+                const dates=[...tbody.querySelectorAll('[data-vehicle-id] input[type="date"][data-field]')].map(input=>({id:input.closest('[data-vehicle-id]').dataset.vehicleId,field:input.dataset.field,value:input.value}));
+                render(data);lastApprovals=snapshot;
+                if(opened&&document.getElementById(opened))document.getElementById(opened).classList.add('active');
+                for(const date of dates){const input=tbody.querySelector('[data-vehicle-id="'+date.id+'"] input[data-field="'+date.field+'"]');if(input){input.value=date.value;input.dispatchEvent(new Event('input',{bubbles:true}));}}
+            }
         } catch (error) {
-            tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;padding:30px;color:#b91c1c;">${esc(error.message)}</td></tr>`;
-        }
+            if(!lastApprovals)tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;padding:30px;color:#b91c1c;">${esc(error.message)}</td></tr>`;
+        } finally {approvalsLoading=false;}
     }
 
     async function decide(button) {
@@ -467,7 +476,7 @@ function toggleDetailsMap(id, lat1, lon1, lat2, lon2, originName, destName) {
                 inspection: block.querySelector('[data-field="inspection"]').value
             };
         });
-        button.disabled = true;
+        approvalDecision=true;button.disabled = true;
         try {
             const response = await fetch(`${API}?action=decide`, {
                 method: 'POST',
@@ -480,11 +489,11 @@ function toggleDetailsMap(id, lat1, lon1, lat2, lon2, originName, destName) {
             if (result.vehicles_approved?.length) message += `\n\nVehicles approved: ${result.vehicles_approved.join(', ')}`;
             if (result.vehicles_still_pending?.length) message += `\n\nVehicles still pending: ${result.vehicles_still_pending.join('; ')}`;
             alert(message);
-            loadApprovals();
+            await loadApprovals(true);
         } catch (error) {
             alert('Could not reach the server. Check that Apache and MySQL are running in XAMPP.');
         } finally {
-            button.disabled = false;
+            approvalDecision=false;button.disabled = false;
         }
     }
 
@@ -504,6 +513,8 @@ function toggleDetailsMap(id, lat1, lon1, lat2, lon2, originName, destName) {
         input.closest('label').querySelector(`[data-alert="${field}"]`).innerHTML = alertBadge(field === 'insurance' ? 'Insurance' : 'Inspection', dateState(input.value), input.value);
     });
 
+    setInterval(()=>{if(!document.hidden)loadApprovals();},5000);
+    window.addEventListener('focus',()=>loadApprovals());
     loadApprovals();
 })();
 

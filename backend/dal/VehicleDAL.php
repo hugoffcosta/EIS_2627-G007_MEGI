@@ -4,6 +4,7 @@
  */
 
 require_once __DIR__ . '/Database.php';
+require_once __DIR__ . '/VehicleDocumentDAL.php';
 
 class VehicleDAL
 {
@@ -51,11 +52,21 @@ class VehicleDAL
             $v['fuel_type'],
             $v['max_weight_kg'],
             $v['max_vol_m3'],
-            $v['registration_doc'],
-            $v['inspection_doc'],
-            $v['insurance_doc'],
+            is_array($v['registration_doc']) ? null : $v['registration_doc'],
+            is_array($v['inspection_doc']) ? null : $v['inspection_doc'],
+            is_array($v['insurance_doc']) ? null : $v['insurance_doc'],
         ]);
-        return (int) $this->db->lastInsertId();
+        $id = (int) $this->db->lastInsertId();
+        $documents = new VehicleDocumentDAL();
+        foreach (['registration_doc' => 'registration', 'inspection_doc' => 'inspection', 'insurance_doc' => 'insurance'] as $field => $kind) {
+            if (is_array($v[$field])) {
+                $url = $documents->store($id, $kind, $v[$field]);
+                $column = ['registration_doc' => 'registration_doc', 'inspection_doc' => 'inspection_expiry_doc', 'insurance_doc' => 'insurance_expiry_doc'][$field];
+                $update = $this->db->prepare("UPDATE vehicle SET $column = ? WHERE vehicle_id = ?");
+                $update->execute([$url, $id]);
+            }
+        }
+        return $id;
     }
 
     /** Associa um veículo a um estafeta (tabela courier_vehicle). */

@@ -121,7 +121,7 @@ CREATE TABLE courier_profile (
 CREATE TABLE work_preference (
     preference_id  INT AUTO_INCREMENT PRIMARY KEY,
     courier_id     INT NOT NULL,
-    regime_type    ENUM('full_time','part_time','weekends','flexible') NOT NULL,
+    regime_type    ENUM('express','standard') NOT NULL,
     month          TINYINT NOT NULL CHECK (month BETWEEN 1 AND 12),
     year           SMALLINT NOT NULL,
     FOREIGN KEY (courier_id) REFERENCES courier_profile(courier_id) ON DELETE CASCADE
@@ -164,6 +164,28 @@ CREATE TABLE vehicle (
     FOREIGN KEY (company_id) REFERENCES company(company_id) ON DELETE SET NULL,
     FOREIGN KEY (type_name)  REFERENCES vehicle_type(type_name) ON UPDATE CASCADE,
     FOREIGN KEY (staff_id)   REFERENCES staff_profile(staff_id) ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+-- Documentos dos veiculos guardados em SQL (incluindo o conteudo binario).
+CREATE TABLE vehicle_document (
+    document_id INT AUTO_INCREMENT PRIMARY KEY,
+    vehicle_id INT NOT NULL,
+    document_kind ENUM('registration','inspection','insurance') NOT NULL,
+    file_name VARCHAR(255) NOT NULL,
+    mime_type VARCHAR(80) NOT NULL,
+    byte_size INT UNSIGNED NOT NULL,
+    sha256 CHAR(64) NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY vehicle_document_kind (vehicle_id, document_kind),
+    FOREIGN KEY (vehicle_id) REFERENCES vehicle(vehicle_id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE vehicle_document_chunk (
+    document_id INT NOT NULL,
+    chunk_index INT UNSIGNED NOT NULL,
+    content MEDIUMBLOB NOT NULL,
+    PRIMARY KEY (document_id, chunk_index),
+    FOREIGN KEY (document_id) REFERENCES vehicle_document(document_id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
 CREATE TABLE courier_vehicle (
@@ -214,6 +236,8 @@ CREATE TABLE orders (
     dest_long               DECIMAL(9,6) NOT NULL,
     pickup_at               DATETIME NULL,                  -- data e hora de recolha pedidas pelo cliente
     requested_delivery_at   DATETIME NULL,                  -- Standard: nao entregar antes desta data (opcional)
+    courier_phase           VARCHAR(30) NULL,
+    status_updated_at       DATETIME NULL,
     expected_delivery_time  DATETIME,
     distance_km             DECIMAL(8,2),                    -- distância por estrada (OSRM)
     service_type            ENUM('standard','express','same_day') NOT NULL DEFAULT 'standard',
@@ -230,6 +254,16 @@ CREATE TABLE orders (
         notes                   VARCHAR(500) NULL,               -- observações do cliente
     created_at              DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (client_id) REFERENCES client_profile(client_id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE order_event (
+    event_id INT AUTO_INCREMENT PRIMARY KEY,
+    order_id INT NOT NULL,
+    courier_id INT NOT NULL,
+    phase VARCHAR(30) NOT NULL,
+    created_at DATETIME NOT NULL,
+    FOREIGN KEY (order_id) REFERENCES orders(order_id) ON DELETE CASCADE,
+    FOREIGN KEY (courier_id) REFERENCES courier_profile(courier_id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
 CREATE TABLE order_product (
@@ -348,8 +382,12 @@ CREATE TABLE pricing_settings (
     setting_id  INT AUTO_INCREMENT PRIMARY KEY,
     admin_id    INT NULL,
     fee_base    DECIMAL(6,2) NOT NULL,    -- taxa fixa (€)
-    rate_km     DECIMAL(6,2) NOT NULL,    -- € por km
-    rate_kg     DECIMAL(6,2) NOT NULL,    -- € por kg faturável
+    rate_km     DECIMAL(6,2) NOT NULL,    -- EUR/km: primeiros 50 km
+    rate_km_after_50 DECIMAL(6,2) NOT NULL DEFAULT 0.45,
+    rate_kg     DECIMAL(6,2) NOT NULL,    -- EUR/kg: primeiros 50 kg taxaveis
+    rate_kg_after_50 DECIMAL(6,2) NOT NULL DEFAULT 0.08,
+    rate_kg_after_500 DECIMAL(6,2) NOT NULL DEFAULT 0.04,
+    express_multiplier DECIMAL(4,2) NOT NULL DEFAULT 1.40,
     updated_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (admin_id) REFERENCES admin_profile(admin_id) ON DELETE SET NULL
 ) ENGINE=InnoDB;
@@ -407,9 +445,9 @@ INSERT INTO courier_profile (courier_id, user_id, company_id, staff_id, birth_da
 (3, 6, 1,    NULL, '1997-12-01', '56789123 4ZZ5', 'P-3456789', 'Rua de Camões 80, Porto',    '4000-144', 'pending',  NULL,                  'PT50000201231234567890158');
 
 INSERT INTO work_preference (courier_id, regime_type, month, year) VALUES
-(1, 'full_time', 11, 2026),
-(2, 'part_time', 11, 2026),
-(3, 'weekends',  12, 2026);
+(1, 'standard', 11, 2026),
+(2, 'standard', 11, 2026),
+(3, 'standard', 12, 2026);
 
 INSERT INTO vehicle_type (type_name, vehicle_certification, max_weight_kg, max_vol_m3) VALUES
 ('bicycle',    'Nenhuma',             15.00,  0.05),
@@ -445,16 +483,17 @@ INSERT INTO product (product_id, client_id, category_id, description, weight_kg,
 
 -- Coordenadas reais no Porto (FEUP, Aliados, Boavista, Foz)
 -- Preços calculados com a fórmula do enunciado:
--- 2,50 + km x 0,40 + MAX(peso real, volume x 200) x 0,30
+-- Base 3,50; distancia por escaloes 0,60/0,45; peso taxavel por escaloes 0,15/0,08/0,04.
+-- Express = Standard x 1,40. Comissao: courier 80%, TrustPort 20%.
 INSERT INTO orders (order_id, client_id, origin_lat, origin_long, dest_lat, dest_long, distance_km, expected_delivery_time, service_type, price, order_status, attempt) VALUES
-(1, 1, 41.178000, -8.596000, 41.148300, -8.611000, 4.20, '2026-11-18 18:00:00', 'express',  4.93, 'delivered',  1),
-(2, 1, 41.148300, -8.611000, 41.157600, -8.629100, 2.80, '2026-11-19 12:00:00', 'standard',  8.42, 'in_transit', 1),
-(3, 2, 41.157600, -8.629100, 41.151600, -8.674500, 4.10, '2026-11-20 17:00:00', 'standard',  5.04, 'pending',    0);
+(1, 1, 41.178000, -8.596000, 41.148300, -8.611000, 4.20, '2026-11-18 18:00:00', 'express',  8.96, 'delivered',  1),
+(2, 1, 41.148300, -8.611000, 41.157600, -8.629100, 2.80, '2026-11-19 12:00:00', 'standard',  7.58, 'in_transit', 1),
+(3, 2, 41.157600, -8.629100, 41.151600, -8.674500, 4.10, '2026-11-20 17:00:00', 'standard',  6.41, 'pending',    0);
 
 -- Exemplo de RTO (WP4): o cliente declarou 1,2 kg mas o estafeta mediu 6 kg
 INSERT INTO orders (order_id, client_id, origin_lat, origin_long, dest_lat, dest_long, distance_km, expected_delivery_time, service_type, price, order_status, attempt, actual_weight_kg, rto_fee, rto_reason) VALUES
-(4, 2, 41.151600, -8.674500, 41.178000, -8.596000, 9.50, '2026-11-24 15:00:00', 'standard', 6.66, 'rto', 1, 6.00, 5.24,
- 'Peso real (6,00 kg) superior ao declarado (1,20 kg). Diferença de preço: 1,44 EUR + distância origem-destino: 3,80 EUR.');
+(4, 2, 41.151600, -8.674500, 41.178000, -8.596000, 9.50, '2026-11-24 15:00:00', 'standard', 9.38, 'rto', 1, 6.00, 6.42,
+ 'Peso real (6,00 kg) superior ao declarado (1,20 kg). Diferenca de preco: 0,72 EUR + distancia origem-destino: 5,70 EUR.');
 
 -- Moradas das encomendas de teste
 UPDATE orders SET pickup_address = 'FEUP, Rua Dr. Roberto Frias, Porto',  dropoff_address = 'Avenida dos Aliados, Porto' WHERE order_id = 1;
@@ -468,11 +507,11 @@ INSERT INTO order_product (order_id, product_id, quantity) VALUES
 (3, 3, 1),
 (4, 4, 1);
 
--- Divisão 50% estafeta / 50% Trustport (comissão)
+-- Divisao 80% estafeta / 20% TrustPort (comissao); arredondamento a centimos.
 INSERT INTO payment (order_id, payment_type, payment_method, payment_status, transaction_reference, paid_at, courier_amount, comission_amount) VALUES
-(1, 'order', 'card',  'approved', 'MOCK-TX-0001', '2026-11-18 09:00:00', 2.47, 2.46),
-(2, 'order', 'mbway', 'approved', 'MOCK-TX-0002', '2026-11-18 10:30:00', 4.21, 4.21),
-(4, 'order', 'card',  'approved', 'MOCK-TX-0003', '2026-11-23 09:00:00', 3.33, 3.33),
+(1, 'order', 'card',  'approved', 'MOCK-TX-0001', '2026-11-18 09:00:00', 7.17, 1.79),
+(2, 'order', 'mbway', 'approved', 'MOCK-TX-0002', '2026-11-18 10:30:00', 6.06, 1.52),
+(4, 'order', 'card',  'approved', 'MOCK-TX-0003', '2026-11-23 09:00:00', 7.50, 1.88),
 (4, 'rto',   'card',  'pending',  NULL,           NULL,                  NULL, NULL);
 
 INSERT INTO route (route_id, courier_id, route_status, accepted_at, started_at, completed_at, distance_km) VALUES
@@ -500,12 +539,12 @@ INSERT INTO notification_center (user_id, company_id, type, message) VALUES
 (4,    NULL, 'route',    'Foi-lhe atribuída uma nova rota.'),
 (7,    NULL, 'delivery', 'A sua encomenda #1 foi entregue.'),
 (NULL, 1,    'vehicle',  'O seguro do veículo EE-56-FF expirou.'),
-(8,    NULL, 'rto',      'A encomenda #4 está retida: o peso real é superior ao declarado. Pague 5,24 EUR para continuar.'),
+(8,    NULL, 'rto',      'A encomenda #4 está retida: o peso real é superior ao declarado. Pague 6,42 EUR para continuar.'),
 (3,    NULL, 'approval', 'O seu registo de staff aguarda aprovação.');
 
 -- Preços em vigor (valores do exemplo do enunciado)
-INSERT INTO pricing_settings (admin_id, fee_base, rate_km, rate_kg) VALUES
-(1, 2.50, 0.40, 0.30);
+INSERT INTO pricing_settings (admin_id, fee_base, rate_km, rate_km_after_50, rate_kg, rate_kg_after_50, rate_kg_after_500, express_multiplier) VALUES
+(1, 3.50, 0.60, 0.45, 0.15, 0.08, 0.04, 1.40);
 
 -- WP3: a encomenda 2 foi proposta primeiro ao João (recusou) e depois à Marta (aceitou)
 INSERT INTO dispatch_offer (order_id, courier_id, distance_km, offered_at, expires_at, response, responded_at) VALUES

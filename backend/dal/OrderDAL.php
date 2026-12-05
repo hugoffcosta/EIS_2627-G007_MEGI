@@ -21,7 +21,7 @@ class OrderDAL
     public function findCurrentPricing(): ?array
     {
         $row = $this->db->query(
-            'SELECT fee_base, rate_km, rate_kg
+            'SELECT fee_base, rate_km, rate_km_after_50, rate_kg, rate_kg_after_50, rate_kg_after_500, express_multiplier
              FROM pricing_settings
              ORDER BY updated_at DESC, setting_id DESC
              LIMIT 1'
@@ -75,7 +75,7 @@ class OrderDAL
                     pickup_at, requested_delivery_at, expected_delivery_time, distance_km, service_type, price, order_status, notes,
                     (SELECT MIN(p.paid_at) FROM payment p WHERE p.order_id = orders.order_id
                      AND p.payment_type = \'order\' AND p.payment_status = \'approved\') AS paid_at,
-                    actual_weight_kg, rto_fee, rto_reason, created_at
+                    actual_weight_kg, rto_fee, rto_reason, created_at, courier_phase, status_updated_at
              FROM orders
              WHERE client_id = ?
              ORDER BY created_at DESC, order_id DESC'
@@ -95,6 +95,128 @@ class OrderDAL
              WHERE op.order_id = ?'
         );
         $stmt->execute([$orderId]);
+        return $stmt->fetchAll();
+    }
+
+    public function findMetadata(int $orderId): array
+    {
+        $stmt = $this->db->prepare(
+            "SELECT r.courier_id, u.name AS courier_name, rv.vehicle_id,
+                    CONCAT_WS(' ', v.brand, v.model) AS vehicle_name, v.license_plate
+             FROM route_order ro JOIN route r ON r.route_id = ro.route_id
+             JOIN courier_profile cp ON cp.courier_id = r.courier_id
+             JOIN user u ON u.user_id = cp.user_id
+             LEFT JOIN route_vehicle rv ON rv.route_id = r.route_id
+             LEFT JOIN vehicle v ON v.vehicle_id = rv.vehicle_id
+             WHERE ro.order_id = ? ORDER BY r.route_id DESC, rv.vehicle_id LIMIT 1"
+        );
+        $stmt->execute([$orderId]);
+        $metadata = $stmt->fetch() ?: [];
+        $stmt = $this->db->prepare(
+            "SELECT payment_method, payment_status, courier_amount, paid_at FROM payment WHERE order_id = ? AND payment_type = 'order'
+             ORDER BY (payment_status = 'approved') DESC, payment_id DESC LIMIT 1"
+        );
+        $stmt->execute([$orderId]);
+        return $metadata + ($stmt->fetch() ?: []);
+    }
+
+    public function findEvents(int $orderId): array
+    {
+        $stmt = $this->db->prepare('SELECT phase, created_at FROM order_event WHERE order_id = ? ORDER BY event_id');
+        $stmt->execute([$orderId]);
+        return $stmt->fetchAll();
+    }
+
+    public function findFleet(int $courierId): array
+    {
+        $stmt = $this->db->prepare(
+            'SELECT v.* FROM vehicle v JOIN courier_profile cp ON cp.courier_id = ?
+             WHERE EXISTS (SELECT 1 FROM courier_vehicle cv WHERE cv.vehicle_id = v.vehicle_id
+                           AND cv.courier_id = cp.courier_id AND cv.is_active = 1)
+                OR (cp.company_id IS NOT NULL AND v.company_id = cp.company_id)
+             ORDER BY v.vehicle_id'
+        );
+        $stmt->execute([$courierId]);
+        return $stmt->fetchAll();
+    }
+
+    public function lockOrder(int $orderId): ?array
+    {
+        $stmt = $this->db->prepare('SELECT * FROM orders WHERE order_id = ? FOR UPDATE');
+        $stmt->execute([$orderId]);
+        return $stmt->fetch() ?: null;
+    }
+
+    public function lockVehicle(int $vehicleId): ?array
+    {
+        $stmt = $this->db->prepare('SELECT * FROM vehicle WHERE vehicle_id = ? FOR UPDATE');
+        $stmt->execute([$vehicleId]);
+        return $stmt->fetch() ?: null;
+    }
+
+    public function findVehicleLoad(int $vehicleId): array
+    {
+        $stmt = $this->db->prepare(
+            "SELECT COALESCE(SUM(p.weight_kg * op.quantity), 0) AS weight,
+                    COALESCE(SUM(p.volume_m3 * op.quantity), 0) AS volume
+             FROM orders o JOIN order_product op ON op.order_id = o.order_id
+             JOIN product p ON p.product_id = op.product_id
+             WHERE o.order_status IN ('assigned','in_transit') AND EXISTS (
+                 SELECT 1 FROM route_order ro JOIN route_vehicle rv ON rv.route_id = ro.route_id
+                 JOIN route r ON r.route_id = ro.route_id
+                 WHERE ro.order_id = o.order_id AND rv.vehicle_id = ? AND r.route_status IN ('initiated','in_progress'))"
+        );
+        $stmt->execute([$vehicleId]);
+        return $stmt->fetch();
+    }
+
+    public function assign(int $orderId, int $courierId, int $vehicleId, string $at): void
+    {
+        $stmt = $this->db->prepare("INSERT INTO route (courier_id, accepted_at) VALUES (?, ?)");
+        $stmt->execute([$courierId, $at]);
+        $routeId = (int) $this->db->lastInsertId();
+        $stmt = $this->db->prepare('INSERT INTO route_order (route_id, order_id, stop_sequence) VALUES (?, ?, 1)');
+        $stmt->execute([$routeId, $orderId]);
+        $stmt = $this->db->prepare('INSERT INTO route_vehicle (route_id, vehicle_id, start_time) VALUES (?, ?, ?)');
+        $stmt->execute([$routeId, $vehicleId, $at]);
+        $stmt = $this->db->prepare("UPDATE orders SET order_status = 'assigned', courier_phase = 'initiated', status_updated_at = ? WHERE order_id = ?");
+        $stmt->execute([$at, $orderId]);
+        $this->addEvent($orderId, $courierId, 'initiated', $at);
+    }
+
+    public function addEvent(int $orderId, int $courierId, string $phase, string $at): void
+    {
+        $stmt = $this->db->prepare('INSERT INTO order_event (order_id, courier_id, phase, created_at) VALUES (?, ?, ?, ?)');
+        $stmt->execute([$orderId, $courierId, $phase, $at]);
+    }
+
+    public function updateCourierStatus(int $orderId, int $courierId, string $phase, string $status, string $at): void
+    {
+        $stmt = $this->db->prepare('UPDATE orders SET order_status = ?, courier_phase = ?, status_updated_at = ? WHERE order_id = ?');
+        $stmt->execute([$status, $phase, $at, $orderId]);
+        $terminal = in_array($phase, ['completed', 'cancelled'], true);
+        $stmt = $this->db->prepare(
+            'UPDATE route r JOIN route_order ro ON ro.route_id = r.route_id
+             SET r.route_status = ?, r.completed_at = ? WHERE ro.order_id = ? AND r.courier_id = ?'
+        );
+        $stmt->execute([$terminal ? ($phase === 'completed' ? 'completed' : 'cancelled') : 'in_progress', $terminal ? $at : null, $orderId, $courierId]);
+        if ($terminal) {
+            $stmt = $this->db->prepare('UPDATE route_order SET execution_status = ?, delivered_at = ? WHERE order_id = ?');
+            $stmt->execute([$phase === 'completed' ? 'delivered' : 'failed', $phase === 'completed' ? $at : null, $orderId]);
+        }
+        $this->addEvent($orderId, $courierId, $phase, $at);
+    }
+
+    public function findByCourier(int $courierId): array
+    {
+        $stmt = $this->db->prepare(
+            'SELECT o.*, u.name AS client_name FROM orders o
+             JOIN client_profile cp ON cp.client_id = o.client_id JOIN user u ON u.user_id = cp.user_id
+             WHERE EXISTS (SELECT 1 FROM route_order ro JOIN route r ON r.route_id = ro.route_id
+                           WHERE ro.order_id = o.order_id AND r.courier_id = ?)
+             ORDER BY o.order_id DESC'
+        );
+        $stmt->execute([$courierId]);
         return $stmt->fetchAll();
     }
 
@@ -160,7 +282,7 @@ class OrderDAL
         return $row ?: null;
     }
 
-    /** Marca o pagamento como aprovado e guarda a divisão 50% estafeta / 50% Trustport. */
+    /** Marca o pagamento como aprovado e guarda a divisao 80% estafeta / 20% TrustPort. */
     public function approvePayment(int $paymentId, float $courierAmount, float $commission, string $paidAt): void
     {
         $stmt = $this->db->prepare(
@@ -205,7 +327,7 @@ class OrderDAL
     /**
      * Encomendas que um estafeta pode ver: estado 'paid' E com um pagamento da encomenda aprovado.
      * As duas condições juntas garantem que nenhuma encomenda por pagar chega aos estafetas.
-     * Devolve também o cliente, os totais de peso/volume e o valor que o estafeta recebe (50%).
+     * Devolve também o cliente, os totais de peso/volume e o valor que o estafeta recebe (80%).
      */
     public function findPaidForCouriers(): array
     {

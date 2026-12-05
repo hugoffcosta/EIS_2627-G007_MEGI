@@ -89,3 +89,78 @@ SET o.expected_delivery_time = CASE WHEN o.service_type = 'express'
 WHERE o.order_status IN ('paid', 'assigned', 'in_transit');
 
 UPDATE orders SET expected_delivery_time = NULL WHERE order_status = 'pending';
+
+-- 7. Estado do estafeta e historico partilhados com o cliente.
+ALTER TABLE orders
+    ADD COLUMN IF NOT EXISTS courier_phase VARCHAR(30) NULL,
+    ADD COLUMN IF NOT EXISTS status_updated_at DATETIME NULL;
+
+CREATE TABLE IF NOT EXISTS order_event (
+    event_id INT AUTO_INCREMENT PRIMARY KEY,
+    order_id INT NOT NULL,
+    courier_id INT NOT NULL,
+    phase VARCHAR(30) NOT NULL,
+    created_at DATETIME NOT NULL,
+    FOREIGN KEY (order_id) REFERENCES orders(order_id) ON DELETE CASCADE,
+    FOREIGN KEY (courier_id) REFERENCES courier_profile(courier_id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+-- 8. Divisao dos pagamentos das encomendas: 80% estafeta, 20% TrustPort.
+-- Mantem o preco pago pelo cliente. Nao altera pagamentos RTO, pendentes ou reembolsados.
+UPDATE payment p
+JOIN orders o ON o.order_id = p.order_id
+SET p.courier_amount = ROUND(o.price * 0.80, 2),
+    p.comission_amount = o.price - ROUND(o.price * 0.80, 2)
+WHERE p.payment_type = 'order' AND p.payment_status = 'approved';
+
+-- 9. Preferencia de servico: apenas Express ou Standard.
+-- Os antigos regimes de horario nao sao tipos de servico: passam a Standard.
+-- Preserva courier_id, month e year, e mantem escolhas Express/Standard ja existentes.
+ALTER TABLE work_preference MODIFY regime_type
+    ENUM('full_time','part_time','weekends','flexible','express','standard') NOT NULL;
+
+UPDATE work_preference SET regime_type = 'standard'
+WHERE regime_type NOT IN ('express', 'standard');
+
+ALTER TABLE work_preference MODIFY regime_type ENUM('express','standard') NOT NULL;
+
+-- 10. Nova tabela de precos progressivos; preserva precos de encomendas ja criadas.
+ALTER TABLE pricing_settings
+    ADD COLUMN IF NOT EXISTS rate_km_after_50 DECIMAL(6,2) NOT NULL DEFAULT 0.45,
+    ADD COLUMN IF NOT EXISTS rate_kg_after_50 DECIMAL(6,2) NOT NULL DEFAULT 0.08,
+    ADD COLUMN IF NOT EXISTS rate_kg_after_500 DECIMAL(6,2) NOT NULL DEFAULT 0.04,
+    ADD COLUMN IF NOT EXISTS express_multiplier DECIMAL(4,2) NOT NULL DEFAULT 1.40;
+
+INSERT INTO pricing_settings (admin_id, fee_base, rate_km, rate_km_after_50, rate_kg, rate_kg_after_50, rate_kg_after_500, express_multiplier)
+SELECT NULL, 3.50, 0.60, 0.45, 0.15, 0.08, 0.04, 1.40
+WHERE NOT EXISTS (
+    SELECT 1 FROM (
+        SELECT * FROM pricing_settings ORDER BY updated_at DESC, setting_id DESC LIMIT 1
+    ) current_pricing
+    WHERE fee_base = 3.50 AND rate_km = 0.60 AND rate_km_after_50 = 0.45
+      AND rate_kg = 0.15 AND rate_kg_after_50 = 0.08 AND rate_kg_after_500 = 0.04
+      AND express_multiplier = 1.40
+);
+
+-- 11. Documentos dos veiculos: metadados e conteudo binario em SQL.
+-- Blocos de 256 KB permitem ficheiros ate 5 MB mesmo com max_allowed_packet de 1 MB.
+CREATE TABLE IF NOT EXISTS vehicle_document (
+    document_id INT AUTO_INCREMENT PRIMARY KEY,
+    vehicle_id INT NOT NULL,
+    document_kind ENUM('registration','inspection','insurance') NOT NULL,
+    file_name VARCHAR(255) NOT NULL,
+    mime_type VARCHAR(80) NOT NULL,
+    byte_size INT UNSIGNED NOT NULL,
+    sha256 CHAR(64) NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY vehicle_document_kind (vehicle_id, document_kind),
+    FOREIGN KEY (vehicle_id) REFERENCES vehicle(vehicle_id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS vehicle_document_chunk (
+    document_id INT NOT NULL,
+    chunk_index INT UNSIGNED NOT NULL,
+    content MEDIUMBLOB NOT NULL,
+    PRIMARY KEY (document_id, chunk_index),
+    FOREIGN KEY (document_id) REFERENCES vehicle_document(document_id) ON DELETE CASCADE
+) ENGINE=InnoDB;

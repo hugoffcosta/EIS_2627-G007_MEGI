@@ -42,6 +42,21 @@ try {
         respond(200, ['ok' => true, 'orders' => $service->listMine()]);
     }
 
+    if ($method === 'GET' && $action === 'fleet') {
+        respond(200, ['ok' => true, 'vehicles' => $service->fleet()]);
+    }
+    if ($method === 'GET' && $action === 'courier_mine') {
+        respond(200, ['ok' => true, 'orders' => $service->courierOrders()]);
+    }
+    if ($method === 'POST' && $action === 'accept') {
+        $service->accept((int) ($data['order_id'] ?? 0), (int) ($data['vehicle_id'] ?? 0));
+        respond(200, ['ok' => true]);
+    }
+    if ($method === 'POST' && $action === 'status') {
+        $service->updateStatus((int) ($data['order_id'] ?? 0), (string) ($data['status'] ?? ''));
+        respond(200, ['ok' => true]);
+    }
+
     if ($method === 'POST' && $action === 'cancel') {
         $service->cancel((int) ($data['order_id'] ?? 0));
         respond(200, ['ok' => true]);
