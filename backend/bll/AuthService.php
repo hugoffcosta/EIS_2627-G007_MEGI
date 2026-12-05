@@ -318,6 +318,10 @@ class AuthService
             return null;
         }
 
+        if ($_SESSION['role'] === 'courier') {
+            return $this->users->findCourierAccount((int) $_SESSION['user_id']);
+        }
+
         return [
             'user_id'    => $_SESSION['user_id'] ?? null,      // null nas empresas
             'company_id' => $_SESSION['company_id'] ?? null,   // só empresas e estafetas de empresas

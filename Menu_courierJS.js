@@ -1,14 +1,23 @@
+(async () => {
+'use strict';
 document.documentElement.style.visibility = 'hidden';
-fetch('backend/api/auth.php?action=me')
-  .then(response => response.json())
-  .then(data => {
-    if (!data.ok || data.user.role !== 'courier') {
-      window.location.replace('Login_Courier_HTML.html');
-      return;
+let courierUser;
+try {
+    const response = await fetch('backend/api/auth.php?action=me', {cache:'no-store'});
+    const data = await response.json();
+    if (!response.ok || !data.ok || data.user.role !== 'courier' || !data.user.courier_id) {
+        window.location.replace('Login_Courier_HTML.html');return;
     }
-    document.documentElement.style.visibility = '';
-  })
-  .catch(() => window.location.replace('Login_Courier_HTML.html'));
+    courierUser = data.user;
+} catch {window.location.replace('Login_Courier_HTML.html');return;}
+const courierCode = 'CR-' + String(courierUser.courier_id).padStart(5, '0');
+document.querySelectorAll('[data-name]').forEach(node => node.textContent = courierUser.name);
+document.querySelectorAll('[data-first-name]').forEach(node => node.textContent = courierUser.name.split(/\s+/)[0] + '.');
+document.querySelectorAll('[data-initials]').forEach(node => node.textContent = courierUser.name.split(/\s+/).map(part => part[0]).slice(0, 2).join('').toUpperCase());
+document.querySelectorAll('[data-courier-id]').forEach(node => node.textContent = courierCode);
+const profileValues = {name:courierUser.name,email:courierUser.email,phone:courierUser.phone,nif:courierUser.nif,birth:courierUser.birth_date?.split('-').reverse().join('-'),citizen:courierUser.cc_number,address:courierUser.address,postal:courierUser.postal_code,city:''};
+document.querySelectorAll('[data-value]').forEach(node => {if(Object.hasOwn(profileValues,node.dataset.value))node.textContent=profileValues[node.dataset.value]||'';});
+document.documentElement.style.visibility = '';
 
 // Sprint 2: o logout termina também a sessão no servidor
 document.addEventListener('click', async event => {
@@ -463,9 +472,9 @@ document.addEventListener('click', async event => {
 
 (() => {
     'use strict';
-    const key = 'cms.demo.CR-00284.delivery-state.v2';
+    const key = `cms.courier.${courierUser.courier_id}.delivery-state.v2`;
     // WP1: a lista de encomendas disponíveis vem do servidor (só encomendas pagas). Chave nova para não reaproveitar os exemplos antigos.
-    const catalogKey = 'cms.server.available-orders.v1';
+    const catalogKey = `cms.courier.${courierUser.courier_id}.available-orders.v1`;
     const orderStatuses = new Map([
         ['initiated', 'Initiated'], ['picked_up', 'Picked up'],
         ['in_transit', 'In transit'], ['delivery_day', 'Delivery day'],
@@ -506,13 +515,14 @@ document.addEventListener('click', async event => {
     const serviceType=order=>order.serviceType==='express'?'express':'standard';
     const serviceName=order=>serviceType(order)==='express'?'Express':'Standard';
     const dateTime=value=>{
+        if(!value)return 'To be arranged';
         const date=new Date(value);
         return Number.isNaN(date.getTime())?'Not scheduled':new Intl.DateTimeFormat('en-GB',{weekday:'short',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}).format(date);
     };
     function serviceBadge(order) {return el('span',`service-badge service-${serviceType(order)}`,serviceName(order));}
-    function timingText(order) {return `Pickup: ${dateTime(order.pickupAt)} | Expected delivery: ${dateTime(order.expectedDeliveryAt)}`;}
+    function timingText(order) {return `${'Scheduled pickup'}: ${dateTime(order.pickupAt)} | ${serviceType(order)==='express'?'Deliver by':'Deliver no earlier than'}: ${dateTime(order.expectedDeliveryAt)}`;}
     // Keep choices across logout/login in this tab; closing it ends the frontend session.
-    const courierSessionKey='cms.demo.CR-00284.session.v1';
+    const courierSessionKey=`cms.courier.${courierUser.courier_id}.session.v1`;
     let savedCourierSession={};
     try {
         const saved=JSON.parse(sessionStorage.getItem(courierSessionKey)||'{}');
@@ -526,7 +536,7 @@ document.addEventListener('click', async event => {
         const mode=currentWorkMode();
         const badge=$('work-mode-badge');badge.className=`service-badge${mode?' service-'+mode:''}`;
         badge.textContent=mode?mode==='express'?'Express':'Standard':'Selection required';
-        $('work-mode-description').textContent=mode==='express'?'Accept Express orders for any future day, with delivery within 24 hours of pickup.':mode==='standard'?'You can accept Standard pickups at least 24 hours ahead.':'Choose Express or Standard before accepting new orders.';
+        $('work-mode-description').textContent=mode==='express'?'Express: scheduled pickup, including future bookings.':mode==='standard'?'Standard: delivery no earlier than 48 hours after payment, or the later time requested by the client.':'Choose Express or Standard before accepting new orders.';
         $('choose-work-mode').hidden=!!mode;
     }
     function openWorkMode() {
@@ -546,7 +556,7 @@ document.addEventListener('click', async event => {
         workPreference=mode;saveCourierSession();
         const resumeAvailability=pendingAvailability;pendingAvailability=false;
         workModeDialog.close();render();
-        if(resumeAvailability)openVehiclePicker();
+        if(resumeAvailability)goAvailable();
     });
     workModeDialog.addEventListener('cancel',event=>{if(!currentWorkMode())event.preventDefault();});
     workModeDialog.addEventListener('close',()=>{if(!currentWorkMode())pendingAvailability=false;});
@@ -555,14 +565,18 @@ document.addEventListener('click', async event => {
         if(!mode)return 'Choose your work mode before accepting orders.';
         if(!['express','standard'].includes(order.serviceType))return 'This offer has no valid service type.';
         if(order.serviceType!==mode)return `Your work mode is ${mode==='express'?'Express':'Standard'}. Only matching orders can be accepted.`;
-        const pickup=new Date(order.pickupAt).getTime(),delivery=new Date(order.expectedDeliveryAt).getTime(),now=Date.now();
-        if(!Number.isFinite(pickup)||!Number.isFinite(delivery)||delivery<=pickup)return 'Valid pickup and expected delivery times are required.';
-        if(pickup<=now)return 'The pickup time has already passed.';
-        if(mode==='standard'&&pickup-now<hours(24))return 'Standard pickups require at least 24 hours of notice.';
-        if(mode==='express'&&delivery-pickup>hours(24))return 'Express delivery must be within 24 hours of pickup.';
+        const delivery=new Date(order.expectedDeliveryAt).getTime(),now=Date.now();
+        if(!order.expectedDeliveryAt||!Number.isFinite(delivery))return 'A valid expected delivery time is required.';
+
+        if(order.serviceType==='express'&&delivery<=now)return 'The Express delivery deadline has already passed.';
         return '';
     }
     function weekStart(date) {const result=new Date(date);result.setHours(0,0,0,0);result.setDate(result.getDate()-((result.getDay()+6)%7));return result;}
+    function deliveryCompletionReason(order) {
+        const earliest = new Date(order.expectedDeliveryAt).getTime();
+        return serviceType(order)==='standard' && Number.isFinite(earliest) && Date.now()<earliest
+            ? `Standard delivery cannot be completed before ${dateTime(order.expectedDeliveryAt)}.` : '';
+    }
     function addDays(date,days) {const result=new Date(date);result.setDate(result.getDate()+days);return result;}
     let scheduleWeek=weekStart(new Date());
     const scheduleColors=new Map();
@@ -578,7 +592,7 @@ document.addEventListener('click', async event => {
         for(const item of records) {
             if(seen.has(item.order.id))continue;seen.add(item.order.id);
             if(filter!=='all'&&serviceType(item.order)!==filter)continue;
-            for(const [kind,value]of [['Pickup',item.order.pickupAt],['Expected delivery',item.order.expectedDeliveryAt]]) {
+            for(const [kind,value]of [['Pickup',item.order.pickupAt],[serviceType(item.order)==='express'?'Deliver by':'Deliver no earlier than',item.order.expectedDeliveryAt]]) {
                 const date=new Date(value);
                 if(date>=start&&date<end)events.push({item,kind,date});
             }
@@ -657,7 +671,7 @@ document.addEventListener('click', async event => {
         const entries=availableSummary
             ? [cargoDetails[0],cargoDetails[1],['Origin',order.pickup],['Destination',order.dropoff],cargoDetails[2]]
             : [['Client',order.client],['Pickup',order.pickup],['Destination',order.dropoff],['Delivery Date',order.date],['Vehicle',order.vehicle],['Cargo',order.cargo],...cargoDetails];
-        entries.push(['Service',serviceName(order)],['Pickup time',dateTime(order.pickupAt)],['Expected delivery',dateTime(order.expectedDeliveryAt)]);
+        entries.push(['Service',serviceName(order)],['Scheduled pickup',dateTime(order.pickupAt)],[serviceType(order)==='express'?'Deliver by':'Deliver no earlier than',dateTime(order.expectedDeliveryAt)]);
         for(const [title,value] of entries) {
             const div=el(inline?'span':'div');div.dataset.detail=title;
             div.append(el(inline?'span':'dt',inline?'order-detail-label':'',title),el(inline?'span':'dd',inline?'order-detail-value':'',value));
@@ -691,26 +705,23 @@ document.addEventListener('click', async event => {
         }
         return {eligible:!reason,reason,remainingWeight,remainingVolume,usedWeight,usedVolume};
     }
-    let activeVehicleId=null,vehicleSelection=null,acceptingOrder=null,orderAccepting=false;
+    let activeVehicleId=null,vehicleSelection=null,selectingOrder=null,acceptingOrder=null,orderAccepting=false;
     const vehicleDialog=$('order-vehicle-dialog'),acceptDialog=$('order-accept-dialog');
     const activeVehicle=()=>fleetVehicles().find(vehicle=>vehicle.id===activeVehicleId)||null;
-    const isAvailable=()=>Boolean(available.checked&&activeVehicleId);
+    const isAvailable=()=>Boolean(available.checked&&currentWorkMode());
     function saveCourierSession() {
         try {
-            sessionStorage.setItem(courierSessionKey,JSON.stringify({mode:workPreference,available:isAvailable(),vehicleId:activeVehicleId}));
+            sessionStorage.setItem(courierSessionKey,JSON.stringify({mode:workPreference,available:isAvailable()}));
         } catch {}
     }
-    function sessionVehicleCapacity(vehicle,s) {
-        const capacity=vehicleCapacity(vehicle,{weight:0,volume:0},s);
-        if(capacity.eligible&&s.activeOrders.some(item=>item.order.vehicleId!==vehicle.id&&!(item.order.vehicleId==null&&item.order.vehicle.includes(vehicle.plate)))) {
-            capacity.eligible=false;capacity.reason='Complete or cancel your active orders before switching to another vehicle.';
-        }
-        return capacity;
+    function goAvailable() {
+        if(!currentWorkMode()){available.checked=false;pendingAvailability=true;render();openWorkMode();return;}
+        available.checked=true;saveCourierSession();render();notifyNewOffers();
     }
     function renderVehicleChoices() {
         const s=state(),vehicles=fleetVehicles(),fragment=document.createDocumentFragment();
         for(const vehicle of vehicles) {
-            const capacity=sessionVehicleCapacity(vehicle,s),label=el('label','vehicle-picker-option');
+            const capacity=vehicleCapacity(vehicle,selectingOrder,s),label=el('label','vehicle-picker-option');
             if(!capacity.eligible)label.classList.add('vehicle-picker-unavailable');
             const radio=el('input');radio.type='radio';radio.name='order_vehicle';radio.value=vehicle.id;radio.disabled=!capacity.eligible;
             radio.checked=vehicleSelection===vehicle.id&&capacity.eligible;
@@ -722,25 +733,26 @@ document.addEventListener('click', async event => {
         }
         $('order-vehicle-options').replaceChildren(fragment);
         const selected=vehicles.find(vehicle=>vehicle.id===vehicleSelection);
-        const eligible=selected&&sessionVehicleCapacity(selected,s).eligible;
+        const eligible=selected&&vehicleCapacity(selected,selectingOrder,s).eligible;
         if(!eligible)vehicleSelection=null;
         $('order-vehicle-confirm').disabled=!eligible;
     }
-    function openVehiclePicker() {
-        if(!currentWorkMode()){available.checked=false;pendingAvailability=true;render();openWorkMode();return;}
-        available.checked=false;activeVehicleId=null;vehicleSelection=null;
-        $('order-vehicle-summary').textContent='Choose the vehicle you will use for this availability session.';
+    function openVehiclePicker(order) {
+        if(!isAvailable())return;
+        selectingOrder=order;activeVehicleId=null;vehicleSelection=null;
+        $('order-vehicle-summary').textContent=`Choose a vehicle for ${order.origin} \u2192 ${order.destination}.`;
         $('order-vehicle-feedback').textContent='';render();renderVehicleChoices();
-        if(!fleetVehicles().some(vehicle=>sessionVehicleCapacity(vehicle,state()).eligible))$('order-vehicle-feedback').textContent='No approved vehicle can be selected for your current active orders.';
+        if(!fleetVehicles().some(vehicle=>vehicleCapacity(vehicle,order,state()).eligible))$('order-vehicle-feedback').textContent='No approved vehicle has enough remaining capacity for this order.';
         if(!vehicleDialog.open)vehicleDialog.showModal();
     }
-    vehicleDialog.addEventListener('close',()=>{vehicleSelection=null;if(!activeVehicleId)available.checked=false;saveCourierSession();render();});
+    vehicleDialog.addEventListener('close',()=>{vehicleSelection=null;selectingOrder=null;render();});
     $('order-vehicle-form').addEventListener('submit',event=>{
         event.preventDefault();
-        if(!currentWorkMode()){pendingAvailability=true;available.checked=false;vehicleDialog.close();render();setTimeout(openWorkMode,0);return;}
+        if(!isAvailable()||!selectingOrder){vehicleDialog.close();return;}
         const selected=fleetVehicles().find(vehicle=>vehicle.id===vehicleSelection);
-        if(!selected||!sessionVehicleCapacity(selected,state()).eligible){$('order-vehicle-feedback').textContent='Choose an eligible approved vehicle.';renderVehicleChoices();return;}
-        activeVehicleId=selected.id;available.checked=true;saveCourierSession();vehicleDialog.close();render();notifyNewOffers();
+        if(!selected||!vehicleCapacity(selected,selectingOrder,state()).eligible){$('order-vehicle-feedback').textContent='Choose an eligible approved vehicle.';renderVehicleChoices();return;}
+        const order=selectingOrder;
+        activeVehicleId=selected.id;vehicleDialog.close();openOrderConfirmation(order);
     });
     function renderAcceptance() {
         if(!acceptingOrder)return;
@@ -759,13 +771,13 @@ document.addEventListener('click', async event => {
         $('order-accept-confirm').disabled=orderAccepting||!current||!!orderEligibilityReason(current)||!capacity.eligible;
     }
     function openOrderConfirmation(order) {
-        if(!isAvailable()){feedback.textContent='Go available and select your active vehicle first.';return;}
+        if(!isAvailable()){feedback.textContent='Go available before accepting an order.';return;}
         const reason=orderEligibilityReason(order);
         if(reason){feedback.textContent=reason;if(!currentWorkMode())openWorkMode();return;}
         acceptingOrder=order;renderAcceptance();
         if(!acceptDialog.open)acceptDialog.showModal();
     }
-    acceptDialog.addEventListener('close',()=>{acceptingOrder=null;});
+    acceptDialog.addEventListener('close',()=>{acceptingOrder=null;activeVehicleId=null;});
     $('order-accept-form').addEventListener('submit',async event=>{
         event.preventDefault();if(orderAccepting||!acceptingOrder||!isAvailable())return;
         const order=acceptingOrder,vehicleId=activeVehicleId;
@@ -951,10 +963,14 @@ document.addEventListener('click', async event => {
     async function change(action,order,pod = null,vehicleId = null,cancellation = null) {
 
         if(action==='accept'&&!vehicleId) {
-            if(!isAvailable()){feedback.textContent='Go available and choose your active vehicle first.';return false;}
-            openOrderConfirmation(order);return false;
+            if(!isAvailable()){feedback.textContent='Go available before accepting an order.';return false;}
+            const reason=orderEligibilityReason(order);
+            if(reason){feedback.textContent=reason;return false;}
+            openVehiclePicker(order);return false;
         }
         if(action==='completed') {
+            const timingError=deliveryCompletionReason(order);
+            if(timingError){feedback.textContent=timingError;$('order-status-error').textContent=timingError;return false;}
             const evidence=podRecords.get(order.id);
             if(!pod||(!evidence?.photo&&!evidence?.signature)) {
                 if(evidence&&!evidence.photo&&!evidence.signature)podRecords.delete(order.id);
@@ -1115,6 +1131,10 @@ document.addEventListener('click', async event => {
         if(!item) { $('order-status-error').textContent='This order is no longer active.';return; }
         const value=statusForm.querySelector('[name="order_status"]:checked')?.value;
         if(!orderStatuses.has(value)&&value!=='completed_pickup') { $('order-status-error').textContent='Select a status.';return; }
+        if(['completed','completed_pickup'].includes(value)) {
+            const timingError=deliveryCompletionReason(item.order);
+            if(timingError){$('order-status-error').textContent=timingError;return;}
+        }
         if(value===item.phase) {statusDialog.close();return;}
         statusSaving=true;$('save-order-status').disabled=true;
         try {
@@ -1178,7 +1198,7 @@ document.addEventListener('click', async event => {
             const order=item.order,card=el('a','active-delivery-link'),heading=el('div','home-order-heading');
             card.href='#orders';heading.append(el('strong','',order.id),serviceBadge(order));
             const timing=el('dl','home-order-timing');
-            for(const [label,value]of [['Pickup',order.pickupAt],['Expected delivery',order.expectedDeliveryAt]]) {
+            for(const [label,value]of [['Pickup',order.pickupAt],[serviceType(order)==='express'?'Deliver by':'Deliver no earlier than',order.expectedDeliveryAt]]) {
                 const part=el('div'),time=el('time','',dateTime(value)),date=new Date(value);
                 if(Number.isFinite(date.getTime()))time.dateTime=date.toISOString();
                 const detail=el('dd');detail.append(time);part.append(el('dt','',label),detail);timing.append(part);
@@ -1448,7 +1468,7 @@ document.addEventListener('click', async event => {
     }
     function render() {
         const s=state(),selection=selectedOrder(s),active=selection?.order,phase=selection?.phase;
-        const online=isAvailable(),sessionVehicle=activeVehicle();
+        const online=isAvailable();
         const pending=online ? catalog().filter(o=>!s.handled[o.requestKey]) : [];
         const fragment=document.createDocumentFragment();
         for(const order of pending) {
@@ -1457,7 +1477,7 @@ document.addEventListener('click', async event => {
             heading.append(el('span','new-order-badge','New delivery'),serviceBadge(order));
             card.append(heading,el('h3','order-route',`${order.origin} → ${order.destination}`),details(order, true));
             const actions=el('div','available-order-actions');
-            const offerCapacity=sessionVehicle?vehicleCapacity(sessionVehicle,order,s):null;
+            const hasCapacity=fleetVehicles().some(vehicle=>vehicleCapacity(vehicle,order,s).eligible);
             const modeReason=orderEligibilityReason(order);
             for(const action of ['accept','reject']) {
                 const button=el('button',action==='accept'?'next-button accept-order':'back-button reject-order',action==='accept'?'Accept Order':'');
@@ -1469,13 +1489,13 @@ document.addEventListener('click', async event => {
                     path.setAttribute('d','M6 6L18 18M18 6L6 18');
                     icon.append(path);button.append(icon);
                 }
-                button.type='button';button.disabled=action==='accept' && (!online||!!modeReason||!offerCapacity?.eligible);
+                button.type='button';button.disabled=action==='accept' && (!online||!!modeReason||!hasCapacity);
                 if(action==='accept'&&modeReason)button.textContent=order.serviceType!==currentWorkMode()?'Different work mode':'Unavailable';
-                else if(action==='accept'&&!offerCapacity?.eligible)button.textContent='Insufficient capacity';
+                else if(action==='accept'&&!hasCapacity)button.textContent='Insufficient capacity';
                 button.setAttribute('aria-label',`${action==='accept'?'Accept':'Reject'} delivery from ${order.origin} to ${order.destination}`);
                 button.addEventListener('click',()=>action==='reject'?openRejectConfirmation(order):change(action,order));actions.append(button);
             } card.append(actions);
-            if(modeReason||offerCapacity?.reason)card.append(el('p','available-order-capacity-error',modeReason||offerCapacity.reason));
+            if(modeReason||!hasCapacity)card.append(el('p','available-order-capacity-error',modeReason||'No approved vehicle has enough remaining capacity for this order.'));
             fragment.append(card);
         }
         $('available-orders-list').replaceChildren(fragment);
@@ -1489,14 +1509,8 @@ document.addEventListener('click', async event => {
         $('active-orders').hidden=!active;
         $('header-availability').textContent=online?'Available':'Unavailable';
         $('availability-state').textContent=online?'Available':'Unavailable';
-        $('availability-description').textContent=online?'You are available to receive orders with your active vehicle.':'Go available and choose a vehicle to receive new orders.';
+        $('availability-description').textContent=online?'You are available to receive orders. Choose a vehicle when accepting each order.':'Go available to receive new orders. You will choose a vehicle for each order you accept.';
         available.closest('.availability-panel').classList.toggle('is-unavailable',!online);
-        $('active-session-vehicle').hidden=!online;
-        if(online&&sessionVehicle){
-            const capacity=vehicleCapacity(sessionVehicle,{weight:0,volume:0},s);
-            $('active-session-vehicle-name').textContent=`${sessionVehicle.name} \u00b7 ${sessionVehicle.plate}`;
-            $('active-session-vehicle-capacity').textContent=`Remaining: ${amount(capacity.remainingWeight,'kg')} / ${amount(capacity.remainingVolume,'m\u00b3')}`;
-        }
         renderHomeActiveOrders(s);
         renderWorkMode();renderSchedule(s);
 
@@ -1555,11 +1569,12 @@ document.addEventListener('click', async event => {
     function serverOffer(o) {
         const day=String(o.expected_delivery_time||'').slice(0,10);
         const express=o.service_type!=='standard';
-        const pickup=new Date(`${day}T09:00:00`);
-        const delivery=new Date(pickup.getTime()+hours(express?2:3));
+        const pickup=o.pickup_at?new Date(String(o.pickup_at).replace(' ','T')):null;
+        const delivery=new Date(String(o.expected_delivery_time||'').replace(' ','T'));
         const coords=(lat,lng)=>`${Number(lat).toFixed(5)}, ${Number(lng).toFixed(5)}`;
         return {
             requestKey:`order-${o.order_id}`,databaseId:o.order_id,
+            createdAt:String(o.created_at||'').replace(' ','T'),paidAt:String(o.paid_at||'').replace(' ','T'),
             client:String(o.client_name||'Client'),
             origin:cityOf(o.pickup_address,'Origin'),destination:cityOf(o.dropoff_address,'Destination'),
             pickup:String(o.pickup_address||coords(o.origin_lat,o.origin_lng)),dropoff:String(o.dropoff_address||coords(o.dest_lat,o.dest_lng)),
@@ -1568,7 +1583,7 @@ document.addEventListener('click', async event => {
             weight:Number(o.total_weight_kg),volume:Number(o.total_volume_m3),
             earnings:Number(o.courier_amount),price:Number(o.price),paid:o.payment_status==='approved',
             serviceType:express?'express':'standard',
-            pickupAt:Number.isNaN(pickup.getTime())?'':pickup.toISOString(),
+            pickupAt:!pickup||Number.isNaN(pickup.getTime())?'':pickup.toISOString(),
             expectedDeliveryAt:Number.isNaN(delivery.getTime())?'':delivery.toISOString(),
             date:day
         };
@@ -1580,7 +1595,12 @@ document.addEventListener('click', async event => {
             const response=await fetch('backend/api/orders.php?action=available',{credentials:'same-origin',cache:'no-store'});
             const data=await response.json();
             if(!response.ok||!data.ok)throw new Error(data.error||'Could not load the available orders.');
-            write(catalogKey,data.orders.map(serverOffer));
+            const offers=data.orders.map(serverOffer),current=state();
+            for(const item of current.activeOrders){
+                const offer=offers.find(offer=>offer.databaseId===item.order.databaseId);
+                if(offer)Object.assign(item.order,{pickupAt:offer.pickupAt,expectedDeliveryAt:offer.expectedDeliveryAt,paidAt:offer.paidAt});
+            }
+            write(key,current);write(catalogKey,offers);
             if(feedback.textContent.startsWith('Could not'))feedback.textContent='';
             render();notifyNewOffers();
         } catch(error) {
@@ -1591,13 +1611,10 @@ document.addEventListener('click', async event => {
     restoreOrderSession();
     available.checked=false;
     if(currentWorkMode()&&savedCourierSession.available===true) {
-        const vehicle=fleetVehicles().find(item=>item.id===savedCourierSession.vehicleId);
-        if(vehicle&&sessionVehicleCapacity(vehicle,state()).eligible) {
-            activeVehicleId=vehicle.id;available.checked=true;
-        }
+        available.checked=true;
     }
     saveCourierSession();
-    available.addEventListener('change',()=>{if(available.checked)openVehiclePicker();else goOffline();});
+    available.addEventListener('change',()=>{if(available.checked)goAvailable();else goOffline();});
     const notifiedOfferKeys=new Set();
     function notifyNewOffers() {
         if(!isAvailable())return;
@@ -1806,4 +1823,6 @@ document.addEventListener('click', async event => {
     }
     document.addEventListener('input', update);
     document.addEventListener('change', update);
+})();
+
 })();

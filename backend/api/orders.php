@@ -25,9 +25,9 @@ function respond(int $status, array $body): void
 
 $method  = $_SERVER['REQUEST_METHOD'];
 $action  = $_GET['action'] ?? '';
-$service = new OrderService();
 
 try {
+    $service = new OrderService();
     $data = json_decode(file_get_contents('php://input'), true) ?? [];
 
     if ($method === 'POST' && $action === 'quote') {
@@ -67,7 +67,17 @@ try {
     respond(404, ['ok' => false, 'error' => 'Endpoint not found.']);
 
 } catch (PDOException $e) {
-    respond(500, ['ok' => false, 'error' => 'Database error. Check that MySQL is running.']);
+    error_log(sprintf('Orders API [%s] database error: %s', $action, $e->getMessage()));
+    $sqlState = (string) $e->getCode();
+    $connectionError = strncmp($sqlState, '08', 2) === 0
+        || in_array((int) ($e->errorInfo[1] ?? 0), [1045, 1049, 2002, 2003, 2006, 2013], true);
+    $schemaError = in_array($sqlState, ['42S02', '42S22'], true);
+    $message = $connectionError
+        ? 'Database connection unavailable. Please contact the administrator.'
+        : ($schemaError
+            ? 'The database schema is out of date. Please contact the administrator to apply the database migrations.'
+            : 'Could not complete the database operation. Please try again or contact the administrator.');
+    respond(500, ['ok' => false, 'error' => $message]);
 } catch (InvalidArgumentException $e) {
     respond(400, ['ok' => false, 'error' => $e->getMessage()]);   // dados inválidos
 } catch (DomainException $e) {

@@ -63,6 +63,20 @@ class UserDAL
         return $profile ?: null;
     }
 
+    /** Public profile of the authenticated courier; never returns password hashes. */
+    public function findCourierAccount(int $userId): ?array
+    {
+        $stmt = $this->db->prepare(
+            'SELECT u.user_id, u.name, u.email, u.phone, u.nif, u.role,
+                    c.courier_id, c.company_id, c.birth_date, c.cc_number,
+                    c.address, c.postal_code, c.approval_status
+             FROM user u JOIN courier_profile c ON c.user_id = u.user_id
+             WHERE u.user_id = ? AND u.role = ?'
+        );
+        $stmt->execute([$userId, 'courier']);
+        return $stmt->fetch() ?: null;
+    }
+
     /** Perfil de staff (staff_id e estado de aprovação). */
     public function findStaffProfile(int $userId): ?array
     {

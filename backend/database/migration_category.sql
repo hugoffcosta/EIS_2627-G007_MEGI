@@ -60,3 +60,32 @@ ALTER TABLE product MODIFY category_id INT NOT NULL;
 ALTER TABLE product ADD CONSTRAINT fk_product_category
     FOREIGN KEY (category_id) REFERENCES category(category_id) ON DELETE RESTRICT;
 ALTER TABLE product DROP COLUMN category;
+
+-- 5. Campos da encomenda usados pelo OrderDAL (instalacoes existentes).
+-- Este bloco pode ser executado isoladamente se a migracao de categorias ja foi aplicada.
+-- Preserva os registos existentes; IF NOT EXISTS permite repetir este bloco no MariaDB.
+ALTER TABLE orders
+    ADD COLUMN IF NOT EXISTS pickup_address VARCHAR(255) NULL AFTER origin_lat,
+    ADD COLUMN IF NOT EXISTS dropoff_address VARCHAR(255) NULL AFTER pickup_address,
+    ADD COLUMN IF NOT EXISTS notes VARCHAR(500) NULL AFTER code_validated_at,
+    ADD COLUMN IF NOT EXISTS pickup_at DATETIME NULL AFTER dest_long,
+    ADD COLUMN IF NOT EXISTS requested_delivery_at DATETIME NULL AFTER pickup_at;
+
+-- 6. Prazos contam a partir do primeiro pagamento aprovado da encomenda.
+-- Express agendado: limite de 24h a partir da recolha marcada (ou pagamento, se posterior).
+-- Standard: nao entregar antes de 48h, ou da data posterior pedida.
+-- Apenas encomendas em curso; o historico de entregas nao e alterado.
+UPDATE orders o
+JOIN (
+    SELECT order_id, MIN(paid_at) AS paid_at FROM payment
+    WHERE payment_type = 'order' AND payment_status = 'approved' AND paid_at IS NOT NULL
+    GROUP BY order_id
+) p ON p.order_id = o.order_id
+SET o.expected_delivery_time = CASE WHEN o.service_type = 'express'
+        THEN DATE_ADD(GREATEST(p.paid_at, COALESCE(o.pickup_at, p.paid_at)), INTERVAL 24 HOUR)
+        ELSE GREATEST(DATE_ADD(p.paid_at, INTERVAL 48 HOUR),
+                      COALESCE(o.requested_delivery_at, DATE_ADD(p.paid_at, INTERVAL 48 HOUR)),
+                      COALESCE(o.pickup_at, DATE_ADD(p.paid_at, INTERVAL 48 HOUR))) END
+WHERE o.order_status IN ('paid', 'assigned', 'in_transit');
+
+UPDATE orders SET expected_delivery_time = NULL WHERE order_status = 'pending';

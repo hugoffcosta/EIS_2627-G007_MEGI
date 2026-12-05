@@ -212,6 +212,8 @@ CREATE TABLE orders (
     origin_long             DECIMAL(9,6) NOT NULL,
     dest_lat                DECIMAL(9,6) NOT NULL,
     dest_long               DECIMAL(9,6) NOT NULL,
+    pickup_at               DATETIME NULL,                  -- data e hora de recolha pedidas pelo cliente
+    requested_delivery_at   DATETIME NULL,                  -- Standard: nao entregar antes desta data (opcional)
     expected_delivery_time  DATETIME,
     distance_km             DECIMAL(8,2),                    -- distância por estrada (OSRM)
     service_type            ENUM('standard','express','same_day') NOT NULL DEFAULT 'standard',

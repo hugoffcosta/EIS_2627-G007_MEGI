@@ -67,7 +67,9 @@ class OrderService
                 'origin_long'            => $order['origin'][1],
                 'dest_lat'               => $order['dest'][0],
                 'dest_long'              => $order['dest'][1],
-                'expected_delivery_time' => $order['delivery_date'] . ' 18:00:00',
+                'pickup_at'              => $order['pickup_at'],
+                'requested_delivery_at'  => $order['requested_delivery_at'],
+                'expected_delivery_time' => $order['expected_delivery_time'],
                 'distance_km'            => $quote['distance_km'],
                 'service_type'           => $order['service_type'],
                 'price'                  => $quote['price'],
@@ -82,7 +84,9 @@ class OrderService
             throw $e;
         }
 
-        return ['order_id' => $orderId, 'status' => 'pending'] + $quote;
+        return ['order_id' => $orderId, 'status' => 'pending',
+                'pickup_at' => $order['pickup_at'],
+                'expected_delivery_time' => $order['expected_delivery_time']] + $quote;
     }
 
     // ------------------------------------------------------------------
@@ -202,17 +206,31 @@ class OrderService
         if ($pickup === '' || $dropoff === '' || mb_strlen($pickup) > 255 || mb_strlen($dropoff) > 255) {
             throw new InvalidArgumentException('Pickup and delivery addresses are required (up to 255 characters).');
         }
-        $date = (string) ($data['delivery_date'] ?? '');
-        $d = DateTime::createFromFormat('Y-m-d', $date);
-        if (!$d || $d->format('Y-m-d') !== $date) {
-            throw new InvalidArgumentException('Choose a valid delivery date.');
-        }
-        if ($date < date('Y-m-d')) {
-            throw new InvalidArgumentException('The delivery date must not be in the past.');
-        }
         $service = self::SERVICE_MAP[strtolower(trim((string) ($data['service_type'] ?? 'standard')))] ?? null;
         if ($service === null) {
             throw new InvalidArgumentException('Choose a valid service type.');
+        }
+        $pickupValue = (string) ($data['pickup_at'] ?? '');
+        $timezone = new DateTimeZone('Europe/Lisbon');
+        $now = new DateTime('now', $timezone);
+        $pickupTime = $pickupValue !== '' ? DateTime::createFromFormat('!Y-m-d\TH:i', $pickupValue, $timezone) : null;
+        if (!$pickupTime || $pickupTime->format('Y-m-d\TH:i') !== $pickupValue) {
+            throw new InvalidArgumentException('Choose a valid pickup date and time.');
+        }
+        if ($pickupTime && $pickupTime <= $now) {
+            throw new InvalidArgumentException('Pickup must be in the future.');
+        }
+        $requestedValue = trim((string) ($data['requested_delivery_at'] ?? ''));
+        $requested = $requestedValue !== '' ? DateTime::createFromFormat('!Y-m-d\TH:i', $requestedValue, $timezone) : null;
+        if ($service === 'express' && $requestedValue !== '') {
+            throw new InvalidArgumentException('A separate later delivery date is only available for Standard. Express can be scheduled by choosing a future pickup.');
+        }
+        if ($requestedValue !== '' && (!$requested || $requested->format('Y-m-d\TH:i') !== $requestedValue
+            || $requested->getTimestamp() < $now->getTimestamp() + 48 * 3600)) {
+            throw new InvalidArgumentException('Standard delivery must be at least 48 hours after payment. Choose a later date.');
+        }
+        if ($requested && $pickupTime && $requested <= $pickupTime) {
+            throw new InvalidArgumentException('The requested delivery must be after the preferred pickup.');
         }
         $notes = trim((string) ($data['notes'] ?? ''));
         if (mb_strlen($notes) > 500) {
@@ -222,7 +240,9 @@ class OrderService
         return $order + [
             'pickup_address'  => $pickup,
             'dropoff_address' => $dropoff,
-            'delivery_date'   => $date,
+            'pickup_at'       => $pickupTime->format('Y-m-d H:i:s'),
+            'requested_delivery_at' => $requested ? $requested->format('Y-m-d H:i:s') : null,
+            'expected_delivery_time' => null, // The clock starts only when payment is approved.
             'service_type'    => $service,
             'notes'           => $notes === '' ? null : $notes,
         ];
@@ -372,6 +392,30 @@ class OrderService
         return ['payment_url' => $paymentUrl, 'payment_id' => $intent['id']];
     }
 
+    /** Express is a deadline; Standard is the earliest permitted delivery. */
+    private function paymentSchedule(array $order, DateTimeImmutable $paidAt): array
+    {
+        $express = $order['service_type'] === 'express';
+        $deliveryTimestamp = $paidAt->getTimestamp() + ($express ? 24 : 48) * 3600;
+        if ($express && !empty($order['pickup_at'])) {
+            // A scheduled Express pickup must not expire before its booked date.
+            $pickupTimestamp = (new DateTimeImmutable($order['pickup_at'], $paidAt->getTimezone()))->getTimestamp();
+            $deliveryTimestamp = max($paidAt->getTimestamp(), $pickupTimestamp) + 24 * 3600;
+        }
+        if (!$express) {
+            foreach (['requested_delivery_at', 'pickup_at'] as $field) {
+                if (!empty($order[$field])) {
+                    $deliveryTimestamp = max($deliveryTimestamp,
+                        (new DateTimeImmutable($order[$field], $paidAt->getTimezone()))->getTimestamp());
+                }
+            }
+        }
+        return [
+            'pickup_at' => $order['pickup_at'],
+            'expected_delivery_time' => $paidAt->setTimestamp($deliveryTimestamp)->format('Y-m-d H:i:s'),
+        ];
+    }
+
     /** Confirma no MockGateway o resultado de um pagamento e atualiza a encomenda. */
     public function confirmPayment(string $reference): array
     {
@@ -398,8 +442,19 @@ class OrderService
 
             Database::beginTransaction();
             try {
-                $this->orders->approvePayment((int) $payment['payment_id'], $courier, $commission);
-                $this->orders->markOrderPaid($orderId);
+                $payment = $this->orders->findPaymentByReference($reference, true);
+                if ($payment['payment_status'] !== 'pending') {
+                    Database::commit();
+                    return ['order_id' => $orderId, 'result' => $payment['payment_status']];
+                }
+                $paidAt = new DateTimeImmutable('now', new DateTimeZone('Europe/Lisbon'));
+                $schedule = $this->paymentSchedule($payment, $paidAt);
+                $this->orders->approvePayment((int) $payment['payment_id'], $courier, $commission, $paidAt->format('Y-m-d H:i:s'));
+                // A second payment attempt must not restart an already running delivery clock.
+                if ($payment['order_status'] === 'pending') {
+                    $this->orders->setPaidSchedule($orderId, $schedule['pickup_at'], $schedule['expected_delivery_time']);
+                    $this->orders->markOrderPaid($orderId);
+                }
                 (new UserDAL())->createNotification((int) $session['user_id'], null, 'payment',
                     sprintf('Payment of %.2f EUR for order ORD-%d was approved. Your order is now visible to couriers.', $price, $orderId));
                 Database::commit();
@@ -482,6 +537,10 @@ class OrderService
                 'dest_lat'               => (float) $row['dest_lat'],
                 'dest_lng'               => (float) $row['dest_long'],
                 'expected_delivery_time' => $row['expected_delivery_time'],
+                'pickup_at'              => $row['pickup_at'],
+                'requested_delivery_at'  => $row['requested_delivery_at'],
+                'paid_at'                => $row['paid_at'],
+                'created_at'             => $row['created_at'],
                 'distance_km'            => $row['distance_km'] !== null ? (float) $row['distance_km'] : null,
                 'service_type'           => $row['service_type'],
                 'price'                  => (float) $row['price'],
