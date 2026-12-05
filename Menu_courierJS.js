@@ -774,11 +774,35 @@ document.addEventListener('click', async event => {
         catch {$('order-accept-feedback').textContent='Could not accept this order. Please try again.';}
         finally {orderAccepting=false;if(acceptDialog.open)renderAcceptance();}
     });
+    // Recusar uma proposta não se pode desfazer: o estafeta tem de confirmar primeiro.
+    const rejectDialog=$('order-reject-dialog');
+    let rejectingOrder=null,orderRejecting=false;
+    function openRejectConfirmation(order) {
+        rejectingOrder=order;
+        $('order-reject-summary').textContent=`${serviceName(order)} | ${order.origin} \u2192 ${order.destination} | ${timingText(order)}`;
+        $('order-reject-feedback').textContent='';$('order-reject-confirm').disabled=false;
+        if(!rejectDialog.open)rejectDialog.showModal();
+    }
+    rejectDialog.addEventListener('cancel',event=>{if(orderRejecting)event.preventDefault();});
+    rejectDialog.addEventListener('close',()=>{rejectingOrder=null;});
+    $('order-reject-form').addEventListener('submit',async event=>{
+        event.preventDefault();if(orderRejecting||!rejectingOrder)return;
+        const order=rejectingOrder;
+        orderRejecting=true;$('order-reject-confirm').disabled=true;
+        try {
+            if(await change('reject',order)) {
+                rejectDialog.close();
+                notify({type:'order',title:'Order rejected',message:`${order.origin} \u2192 ${order.destination} was removed from your available orders.`,target:'home'});
+            } else $('order-reject-feedback').textContent='This order has already been handled.';
+        } catch {$('order-reject-feedback').textContent='Could not reject this order. Please try again.';}
+        finally {orderRejecting=false;if(rejectDialog.open)$('order-reject-confirm').disabled=false;}
+    });
     function goOffline() {
         available.checked=false;activeVehicleId=null;vehicleSelection=null;
         saveCourierSession();
         if(vehicleDialog.open)vehicleDialog.close();
         if(acceptDialog.open)acceptDialog.close();
+        if(rejectDialog.open)rejectDialog.close();
         render();
     }
 
@@ -1449,7 +1473,7 @@ document.addEventListener('click', async event => {
                 if(action==='accept'&&modeReason)button.textContent=order.serviceType!==currentWorkMode()?'Different work mode':'Unavailable';
                 else if(action==='accept'&&!offerCapacity?.eligible)button.textContent='Insufficient capacity';
                 button.setAttribute('aria-label',`${action==='accept'?'Accept':'Reject'} delivery from ${order.origin} to ${order.destination}`);
-                button.addEventListener('click',()=>change(action,order));actions.append(button);
+                button.addEventListener('click',()=>action==='reject'?openRejectConfirmation(order):change(action,order));actions.append(button);
             } card.append(actions);
             if(modeReason||offerCapacity?.reason)card.append(el('p','available-order-capacity-error',modeReason||offerCapacity.reason));
             fragment.append(card);

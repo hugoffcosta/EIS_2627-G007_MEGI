@@ -262,3 +262,29 @@ tr:last-child > td { border-bottom: 0; }
 @media (max-width: 760px) {
     .vehicle-row-header, .vehicle-row { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 12px; }
 }
+
+/* ========================================= */
+/* MY PROFILE                                */
+/* ========================================= */
+.sidebar-user-link { cursor: pointer; text-decoration: none; }
+.sidebar-user-link:hover strong { text-decoration: underline; }
+.profile-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: clamp(20px, 3vw, 36px); max-width: 980px; }
+.profile-identity { display: flex; align-items: center; gap: 18px; padding-bottom: 24px; margin-bottom: 8px; border-bottom: 1px solid var(--line); }
+.profile-identity h2 { margin: 0 0 4px; color: var(--petrol); font-size: 22px; }
+.profile-identity p { margin: 0; color: var(--muted); font-size: 14px; }
+.profile-avatar { width: 64px; height: 64px; flex-shrink: 0; border-radius: 50%; background: var(--petrol); color: var(--mint); display: flex; align-items: center; justify-content: center; font-size: 22px; font-weight: 700; }
+.profile-section-title { margin: 28px 0 6px; color: var(--petrol); font-size: 16px; }
+.profile-hint { margin: 0 0 14px; color: var(--muted); font-size: 13px; }
+.profile-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 6px 20px; margin-top: 12px; }
+.profile-field { display: flex; flex-direction: column; }
+.profile-field label { font-size: 13px; font-weight: 600; color: var(--petrol); margin-bottom: 6px; }
+.profile-field .form-control { margin-bottom: 4px; }
+.profile-field .form-control[readonly] { background: var(--surface-soft); color: var(--muted); cursor: not-allowed; }
+.profile-field .form-control[aria-invalid="true"] { border-color: var(--danger); }
+.profile-error { min-height: 16px; color: var(--danger); font-size: 12px; }
+.profile-feedback { min-height: 20px; margin: 20px 0 0; font-size: 14px; font-weight: 600; }
+.profile-feedback.success { color: var(--green); }
+.profile-feedback.error { color: var(--danger); }
+.profile-actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 16px; }
+.profile-actions .profile-btn { width: auto; margin-bottom: 0; justify-content: center; }
+@media (max-width: 600px) { .profile-actions { flex-direction: column-reverse; } .profile-actions .profile-btn { width: 100%; } }

@@ -26,9 +26,10 @@
             <a class="menu-item" onclick="switchMainView('view-fleet', this)">Fleet Directory</a>
             <a class="menu-item" onclick="switchMainView('view-payments', this)">Payments & Billing</a>
             <a class="menu-item" onclick="switchMainView('view-archive', this)">Archive & Audit</a>
+            <a class="menu-item" id="menu-my-profile" onclick="switchMainView('view-profile', this)">My Profile</a>
         </div>
         <div class="sidebar-footer">
-            <p style="margin: 0 0 10px 0;">Logged in as<br><strong style="color: white;">Head Staff</strong></p>
+            <p style="margin: 0 0 10px 0;">Logged in as<br><a class="sidebar-user-link" onclick="switchMainView('view-profile', document.getElementById('menu-my-profile'))"><strong style="color: white;" data-user-name>Staff</strong></a><br><small data-user-role>Staff</small></p>
             <a class="logout-btn" href="menu_administrative.html">Logout</a>
         </div>
     </div>
@@ -288,7 +289,7 @@
                                     <div class="details-column" style="border-left: 1px solid #e2e8f0; padding-left: 30px;">
                                         <h4>Team Resolution (Yesterday, 16:30)</h4>
                                         <div style="background-color: #f0fdf4; border: 1px solid #bbf7d0; padding: 15px; border-radius: 8px; font-size: 13px; color: #166534;">
-                                            <strong>Replied by: Head Staff</strong><br><br>
+                                            <strong>Replied by: Ana Ribeiro</strong><br><br>
                                             "Dear Jorge, thank you for reaching out.<br><br>For volumes exceeding 30 shipments/day, we have a Corporate package with a 15% discount on base rates. Attached is the PDF with our B2B pricing table..."
                                         </div>
                                     </div>
@@ -1512,7 +1513,7 @@
                                             <div style="background-color: #fef2f2; padding: 15px; border-radius: 8px; border: 1px solid #fca5a5;">
                                                 <h4 style="color: #b91c1c; border-bottom: none; margin-bottom: 10px;">Rejection Report</h4>
                                                 <p style="color: #b91c1c; font-weight: bold; margin-top: 0;">Reason: Invalid / Expired Documentation.</p>
-                                                <p><strong>Evaluator:</strong> Head Staff</p>
+                                                <p><strong>Evaluator:</strong> Ana Ribeiro</p>
                                                 <p><strong>Notes:</strong> "The submitted driver's license was expired for over 6 months and the auto insurance did not cover commercial activity."</p>
                                             </div>
                                         </div>
@@ -1712,6 +1713,89 @@
             </div>
 
         </div>
+
+        <!-- ========================================================== -->
+        <!-- 6. VIEW: MY PROFILE                                        -->
+        <!-- ========================================================== -->
+        <div id="view-profile" class="view-section">
+            <h1 class="page-title">My Profile</h1>
+
+            <div class="profile-card">
+                <div class="profile-identity">
+                    <div class="profile-avatar" data-user-initials></div>
+                    <div>
+                        <h2 data-user-name>Staff</h2>
+                        <p><span data-user-role>Staff</span> · <span data-user-code></span></p>
+                    </div>
+                </div>
+
+                <form id="my-profile-form" class="profile-form" novalidate>
+                    <h3 class="profile-section-title">Personal Information</h3>
+                    <div class="profile-grid">
+                        <div class="profile-field">
+                            <label for="my-name">Full Name *</label>
+                            <input class="form-control" type="text" id="my-name" name="name" required minlength="3" maxlength="100" autocomplete="name">
+                            <span class="profile-error" id="my-name-error"></span>
+                        </div>
+                        <div class="profile-field">
+                            <label for="my-email">Email *</label>
+                            <input class="form-control" type="email" id="my-email" name="email" required maxlength="120" autocomplete="email">
+                            <span class="profile-error" id="my-email-error"></span>
+                        </div>
+                        <div class="profile-field">
+                            <label for="my-phone">Phone / Mobile Number *</label>
+                            <input class="form-control" type="tel" id="my-phone" name="phone" required maxlength="9" inputmode="numeric" autocomplete="tel">
+                            <span class="profile-error" id="my-phone-error"></span>
+                        </div>
+                        <div class="profile-field">
+                            <label for="my-iban">Salary Payment IBAN *</label>
+                            <input class="form-control" type="text" id="my-iban" name="iban" required maxlength="25">
+                            <span class="profile-error" id="my-iban-error"></span>
+                        </div>
+                    </div>
+
+                    <h3 class="profile-section-title">Managed by Human Resources</h3>
+                    <p class="profile-hint">These details can only be changed by an administrator.</p>
+                    <div class="profile-grid">
+                        <div class="profile-field">
+                            <label for="my-nif">Tax Identification Number (NIF)</label>
+                            <input class="form-control" type="text" id="my-nif" name="nif" readonly>
+                        </div>
+                        <div class="profile-field">
+                            <label for="my-role">Role</label>
+                            <input class="form-control" type="text" id="my-role" name="role" readonly>
+                        </div>
+                    </div>
+
+                    <h3 class="profile-section-title">Change Password</h3>
+                    <p class="profile-hint">Leave these fields empty to keep your current password.</p>
+                    <div class="profile-grid">
+                        <div class="profile-field">
+                            <label for="my-current-password">Current Password</label>
+                            <input class="form-control" type="password" id="my-current-password" name="current_password" autocomplete="current-password">
+                            <span class="profile-error" id="my-current-password-error"></span>
+                        </div>
+                        <div class="profile-field">
+                            <label for="my-new-password">New Password</label>
+                            <input class="form-control" type="password" id="my-new-password" name="new_password" autocomplete="new-password">
+                            <span class="profile-error" id="my-new-password-error"></span>
+                        </div>
+                        <div class="profile-field">
+                            <label for="my-confirm-password">Confirm New Password</label>
+                            <input class="form-control" type="password" id="my-confirm-password" name="confirm_password" autocomplete="new-password">
+                            <span class="profile-error" id="my-confirm-password-error"></span>
+                        </div>
+                    </div>
+
+                    <p id="my-profile-feedback" class="profile-feedback" role="status" aria-live="polite"></p>
+                    <div class="profile-actions">
+                        <button type="reset" class="btn btn-view profile-btn">Discard Changes</button>
+                        <button type="submit" class="btn btn-send profile-btn">Save Changes</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
     </div>
 
     <!-- ========================================================== -->

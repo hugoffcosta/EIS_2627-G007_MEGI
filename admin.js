@@ -640,3 +640,117 @@ document.addEventListener('DOMContentLoaded', syncPayrollKPI);
 
     loadStaff();
 })();
+
+// --- O MEU PERFIL: o admin autenticado vê e altera os seus próprios dados (backend/api/profile.php) ---
+(function () {
+    'use strict';
+    const API = 'backend/api/profile.php';
+    const form = document.getElementById('my-profile-form');
+    if (!form) return;
+
+    const field = name => form.elements.namedItem(name);
+    const feedback = document.getElementById('my-profile-feedback');
+    const passwordFields = ['current_password', 'new_password', 'confirm_password'];
+    const initials = name => name.trim().split(/\s+/).filter(Boolean).filter((_, i, all) => i === 0 || i === all.length - 1).map(part => part[0]).join('').toUpperCase();
+    let profile = null;
+
+    function setFeedback(message, type) {
+        feedback.className = 'profile-feedback' + (type ? ' ' + type : '');
+        feedback.textContent = message;
+    }
+
+    function paintIdentity() {
+        document.querySelectorAll('[data-user-name]').forEach(node => { node.textContent = profile.name; });
+        document.querySelectorAll('[data-user-role]').forEach(node => { node.textContent = profile.role_label; });
+        document.querySelectorAll('[data-user-code]').forEach(node => { node.textContent = profile.code; });
+        document.querySelectorAll('[data-user-initials]').forEach(node => { node.textContent = initials(profile.name); });
+    }
+
+    function fillForm() {
+        ['name', 'email', 'phone', 'iban', 'nif'].forEach(key => { if (field(key)) field(key).value = profile[key] || ''; });
+        if (field('role')) field('role').value = profile.role_label;
+        passwordFields.forEach(key => { field(key).value = ''; });
+        form.querySelectorAll('.profile-error').forEach(error => { error.textContent = ''; });
+        form.querySelectorAll('[aria-invalid]').forEach(input => input.removeAttribute('aria-invalid'));
+    }
+
+    function setError(name, message) {
+        const input = field(name);
+        if (!input) return true;
+        const error = document.getElementById(input.id + '-error');
+        if (error) error.textContent = message;
+        if (message) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid');
+        return !message;
+    }
+
+    // Validação no browser (o servidor volta a validar tudo)
+    function validate() {
+        const value = name => field(name) ? field(name).value.trim() : '';
+        const checks = {
+            name: !value('name') ? 'This field is required.' : !/^[\p{L}\p{M}' .-]{3,100}$/u.test(value('name')) ? 'The name may only contain letters and spaces (minimum 3 characters).' : '',
+            email: !value('email') ? 'This field is required.' : !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value('email')) ? 'Enter a valid email address.' : '',
+            phone: !value('phone') ? 'This field is required.' : !/^[29]\d{8}$/.test(value('phone')) ? 'Enter a valid Portuguese phone number (9 digits, starting with 2 or 9).' : ''
+        };
+        if (field('iban')) {
+            const iban = value('iban').replace(/\s+/g, '').toUpperCase();
+            checks.iban = !iban ? 'This field is required.' : !/^PT50\d{21}$/.test(iban) ? 'Enter a valid Portuguese IBAN (PT50 followed by 21 digits).' : '';
+        }
+        const current = field('current_password').value, next = field('new_password').value, confirmation = field('confirm_password').value;
+        const changing = Boolean(current || next || confirmation);
+        checks.current_password = changing && !current ? 'Enter your current password.' : '';
+        checks.new_password = changing && next.length < 8 ? 'The new password must have at least 8 characters.' : changing && next === current ? 'The new password must be different from the current one.' : '';
+        checks.confirm_password = changing && confirmation !== next ? 'The passwords do not match.' : '';
+        let firstInvalid = null;
+        Object.entries(checks).forEach(([name, message]) => { if (!setError(name, message) && !firstInvalid) firstInvalid = field(name); });
+        if (firstInvalid) firstInvalid.focus();
+        return !firstInvalid;
+    }
+
+    async function load() {
+        try {
+            const response = await fetch(`${API}?action=me`, { cache: 'no-store' });
+            const data = await response.json();
+            if (!response.ok || !data.ok) throw new Error(data.error);
+            profile = data.profile;
+            paintIdentity();
+            fillForm();
+        } catch (e) {
+            setFeedback('Could not load your profile. Check that Apache and MySQL are running in XAMPP.', 'error');
+        }
+    }
+
+    field('phone').addEventListener('input', () => { field('phone').value = field('phone').value.replace(/\D/g, '').slice(0, 9); });
+    form.addEventListener('input', event => { if (event.target.getAttribute('aria-invalid') === 'true') setError(event.target.name, ''); });
+
+    form.addEventListener('submit', async event => {
+        event.preventDefault();
+        setFeedback('', '');
+        if (!profile) return;
+        if (!validate()) { setFeedback('Please correct the highlighted fields.', 'error'); return; }
+        const body = {};
+        ['name', 'email', 'phone', 'iban', ...passwordFields].forEach(key => { if (field(key)) body[key] = key.endsWith('password') ? field(key).value : field(key).value.trim(); });
+        const save = form.querySelector('[type="submit"]');
+        save.disabled = true;
+        try {
+            const response = await fetch(`${API}?action=update`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+            const data = await response.json();
+            if (!response.ok || !data.ok) { setFeedback(data.error || 'Could not save your profile.', 'error'); return; }
+            profile = data.profile;
+            paintIdentity();
+            fillForm();
+            setFeedback(data.password_changed ? 'Your profile and password were updated.' : 'Your profile was updated.', 'success');
+        } catch (e) {
+            setFeedback('Could not reach the server. Check that Apache and MySQL are running in XAMPP.', 'error');
+        } finally {
+            save.disabled = false;
+        }
+    });
+
+    form.addEventListener('reset', event => {
+        event.preventDefault();
+        if (profile) fillForm();
+        setFeedback('', '');
+    });
+
+    load();
+})();

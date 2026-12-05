@@ -14,6 +14,7 @@
  */
 
 require_once __DIR__ . '/../dal/OrderDAL.php';
+require_once __DIR__ . '/../dal/CategoryDAL.php';
 require_once __DIR__ . '/AuthService.php';
 
 class OrderService
@@ -23,10 +24,12 @@ class OrderService
     private const SERVICE_MAP = ['standard' => 'standard', 'express' => 'express', 'priority' => 'express'];
 
     private OrderDAL $orders;
+    private CategoryDAL $categories;
 
     public function __construct()
     {
-        $this->orders = new OrderDAL();
+        $this->orders     = new OrderDAL();
+        $this->categories = new CategoryDAL();
     }
 
     // ------------------------------------------------------------------
@@ -144,13 +147,17 @@ class OrderService
         foreach (array_values($products) as $i => $p) {
             $n = $i + 1;
             $description = trim((string) ($p['description'] ?? ''));
-            $category    = trim((string) ($p['category'] ?? ''));
+            $categoryId  = filter_var($p['category_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
             $quantity    = filter_var($p['quantity'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 999]]);
             $w           = filter_var($p['weight'] ?? null, FILTER_VALIDATE_FLOAT);
             $v           = filter_var($p['volume'] ?? null, FILTER_VALIDATE_FLOAT);
 
             if ($full && (mb_strlen($description) < 2 || mb_strlen($description) > 255)) {
                 throw new InvalidArgumentException("Product $n: the description must have 2 to 255 characters.");
+            }
+            // A categoria tem de existir na tabela category (nada de texto livre)
+            if ($categoryId === false || !$this->categories->isActive($categoryId)) {
+                throw new InvalidArgumentException("Product $n: choose a valid category.");
             }
             if ($quantity === false) {
                 throw new InvalidArgumentException("Product $n: the quantity must be a whole number from 1 to 999.");
@@ -160,7 +167,7 @@ class OrderService
             }
             $clean[] = [
                 'description' => $description,
-                'category'    => mb_substr($category !== '' ? $category : 'Other', 0, 50),
+                'category_id' => $categoryId,
                 'quantity'    => $quantity,
                 'weight'      => round($w, 2),
                 'volume'      => round($v, 3),

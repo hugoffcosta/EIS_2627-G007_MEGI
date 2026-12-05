@@ -783,6 +783,15 @@
 </form>
 </dialog>
 
+<dialog id="order-reject-dialog" class="courier-dialog compact-dialog" aria-labelledby="order-reject-title" aria-describedby="order-reject-description">
+<div class="dialog-heading"><div><h2 id="order-reject-title">Reject order?</h2><p id="order-reject-summary" class="pod-hint"></p></div><button class="dialog-close" type="button" data-close-dialog aria-label="Close order rejection">&times;</button></div>
+<form id="order-reject-form" novalidate>
+<p id="order-reject-description">Are you sure you want to reject this order? It will be removed from your available orders and you will not be able to accept it later.</p>
+<p id="order-reject-feedback" class="field-error" role="status" aria-live="polite"></p>
+<div class="dialog-actions"><button class="back-button" type="button" data-close-dialog>Keep order</button><button id="order-reject-confirm" class="next-button cancel-order-confirm" type="submit">Yes, reject order</button></div>
+</form>
+</dialog>
+
 <dialog id="pod-submit-dialog" class="courier-dialog pod-dialog" aria-labelledby="pod-submit-title">
 <div class="dialog-heading"><div><h2 id="pod-submit-title">Proof of delivery</h2><p id="pod-submit-order"></p></div><button type="button" class="dialog-close" data-close-dialog aria-label="Close proof of delivery">&times;</button></div>
 <p id="pod-introduction" class="pod-introduction">Add a delivery photo or the client's signature to complete this order. At least one is required; you can provide both.</p>

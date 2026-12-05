@@ -58,9 +58,9 @@ class OrderDAL
     public function addProduct(int $orderId, int $clientId, array $p): void
     {
         $stmt = $this->db->prepare(
-            'INSERT INTO product (client_id, category, description, weight_kg, volume_m3) VALUES (?, ?, ?, ?, ?)'
+            'INSERT INTO product (client_id, category_id, description, weight_kg, volume_m3) VALUES (?, ?, ?, ?, ?)'
         );
-        $stmt->execute([$clientId, $p['category'], $p['description'], $p['weight'], $p['volume']]);
+        $stmt->execute([$clientId, $p['category_id'], $p['description'], $p['weight'], $p['volume']]);
         $productId = (int) $this->db->lastInsertId();
 
         $stmt = $this->db->prepare('INSERT INTO order_product (order_id, product_id, quantity) VALUES (?, ?, ?)');
@@ -86,9 +86,10 @@ class OrderDAL
     public function findProducts(int $orderId): array
     {
         $stmt = $this->db->prepare(
-            'SELECT p.description, p.category, p.weight_kg, p.volume_m3, op.quantity
+            'SELECT p.description, p.category_id, c.name AS category, p.weight_kg, p.volume_m3, op.quantity
              FROM order_product op
              JOIN product p ON p.product_id = op.product_id
+             JOIN category c ON c.category_id = p.category_id
              WHERE op.order_id = ?'
         );
         $stmt->execute([$orderId]);

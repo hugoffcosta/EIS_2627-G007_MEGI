@@ -16,6 +16,9 @@
 --   - company_code em company (ID que a empresa partilha com os estafetas)
 --   - documentos do estafeta em courier_profile (foto, IBAN, CC, carta, registo criminal, certificado da empresa)
 --   - registration_doc em vehicle e 'gas' no fuel_type
+-- Versão 5 (05/12/2026): feedback do Sprint 1
+--   - tabela category: as categorias de produto passam a estar na base de dados
+--     (product.category_id com chave estrangeira, em vez de texto livre)
 --
 -- Como usar: phpMyAdmin -> separador "Importar" -> escolher este ficheiro -> "Executar"
 -- Password de todos os utilizadores de teste: password123
@@ -178,15 +181,26 @@ CREATE TABLE courier_vehicle (
 -- ("order" é palavra reservada em SQL, por isso a tabela chama-se "orders")
 -- ---------------------------------------------------------------------
 
+-- Categorias de produto: ficam na base de dados para se poderem acrescentar sem mudar o código.
+-- is_active = 0 esconde a categoria nas novas encomendas sem estragar os produtos que já a usam.
+CREATE TABLE category (
+    category_id  INT AUTO_INCREMENT PRIMARY KEY,
+    name         VARCHAR(80)  NOT NULL UNIQUE,
+    description  VARCHAR(255) NULL,
+    is_active    BOOLEAN      NOT NULL DEFAULT TRUE,
+    created_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
 CREATE TABLE product (
     product_id   INT AUTO_INCREMENT PRIMARY KEY,
     client_id    INT NOT NULL,
-    category     VARCHAR(50),
+    category_id  INT NOT NULL,
     description  VARCHAR(255),
     weight_kg    DECIMAL(8,2),
     volume_m3    DECIMAL(6,3),
     created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (client_id) REFERENCES client_profile(client_id) ON DELETE CASCADE
+    FOREIGN KEY (client_id)   REFERENCES client_profile(client_id) ON DELETE CASCADE,
+    FOREIGN KEY (category_id) REFERENCES category(category_id)     ON DELETE RESTRICT
 ) ENGINE=InnoDB;
 
 CREATE TABLE orders (
@@ -411,11 +425,21 @@ INSERT INTO courier_vehicle (courier_id, vehicle_id, is_active) VALUES
 (1, 1, TRUE),
 (2, 2, TRUE);
 
-INSERT INTO product (product_id, client_id, category, description, weight_kg, volume_m3) VALUES
-(1, 1, 'Eletrónica', 'Portátil 15 polegadas', 2.50, 0.010),
-(2, 1, 'Livros',     'Caixa de livros',       8.00, 0.030),
-(3, 2, 'Roupa',      'Encomenda de roupa',    1.20, 0.015),
-(4, 2, 'Calçado',    'Caixa de sapatos',      1.20, 0.004);
+INSERT INTO category (category_id, name, description) VALUES
+(1, 'Clothing and textiles',              'Garments, footwear, fabrics and accessories'),
+(2, 'Books and documents',                'Books, printed material and paperwork'),
+(3, 'Household goods',                    'Home appliances, kitchenware and decoration'),
+(4, 'Sports and leisure',                 'Sports equipment, toys and hobby items'),
+(5, 'Components and industrial products', 'Spare parts, components and tools'),
+(6, 'Perishables and food',               'Food and other goods with limited shelf life'),
+(7, 'Other',                              'Items that do not fit any other category'),
+(8, 'Electronics',                        'Computers, phones and other electronic devices');
+
+INSERT INTO product (product_id, client_id, category_id, description, weight_kg, volume_m3) VALUES
+(1, 1, 8, 'Portátil 15 polegadas', 2.50, 0.010),
+(2, 1, 2, 'Caixa de livros',       8.00, 0.030),
+(3, 2, 1, 'Encomenda de roupa',    1.20, 0.015),
+(4, 2, 1, 'Caixa de sapatos',      1.20, 0.004);
 
 -- Coordenadas reais no Porto (FEUP, Aliados, Boavista, Foz)
 -- Preços calculados com a fórmula do enunciado:
