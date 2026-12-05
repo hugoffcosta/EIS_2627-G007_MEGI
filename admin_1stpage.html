@@ -42,6 +42,9 @@
                     <i class="fa-solid fa-comments"></i> Conversations / Messages
                     <span class="badge" id="unread-msg-count" style="background-color: var(--green);">3</span>
                 </a>
+                <a href="#pricing-settings" class="nav-item" onclick="switchTab(event, 'pricing-settings')">
+                    <i class="fa-solid fa-coins"></i> Pricing Settings
+                </a>
                 <a href="#my-profile" class="nav-item" onclick="switchTab(event, 'my-profile')">
                     <i class="fa-solid fa-user"></i> My Profile
                 </a>
@@ -835,6 +838,26 @@
             </section>
 
             <!-- SECÇÃO 6: O MEU PERFIL (DADOS PESSOAIS DO ADMIN AUTENTICADO) -->
+            <section id="pricing-settings" class="tab-content" aria-labelledby="pricing-title">
+                <div class="section-header"><h2 id="pricing-title"><i class="fa-solid fa-coins"></i> Pricing Settings</h2><p>Manage delivery rates and platform commission. Saved changes apply to new orders.</p></div>
+                <div class="card pricing-card">
+                    <form id="pricing-settings-form">
+                        <fieldset id="pricing-settings-fields" disabled>
+                            <legend class="form-section-title">Delivery rates &amp; commission</legend>
+                            <div class="form-grid"><div class="form-group"><label for="pricing-fee_base">Base fee (€)</label><input id="pricing-fee_base" name="fee_base" type="number" min="0" max="9999.99" step="0.01" required inputmode="decimal"></div>
+<div class="form-group"><label for="pricing-rate_km">Price per road km (€/km)</label><input id="pricing-rate_km" name="rate_km" type="number" min="0" max="9999.99" step="0.01" required inputmode="decimal"></div>
+<div class="form-group"><label for="pricing-rate_kg">Price per chargeable kg (€/kg)</label><input id="pricing-rate_kg" name="rate_kg" type="number" min="0" max="9999.99" step="0.01" required inputmode="decimal"></div>
+<div class="form-group"><label for="pricing-express_multiplier">Express multiplier</label><input id="pricing-express_multiplier" name="express_multiplier" type="number" min="1" max="99.99" step="0.01" required inputmode="decimal"></div>
+<div class="form-group"><label for="pricing-platform_commission_percent">Platform commission (%)</label><input id="pricing-platform_commission_percent" name="platform_commission_percent" type="number" min="0" max="100" step="0.01" required inputmode="decimal"></div></div>
+                            <div class="pricing-summary" aria-live="polite"><h3>How the price is calculated</h3><p>Chargeable weight = MAX(actual weight, volume × 200).</p><p id="pricing-formula"></p><p id="pricing-regimes"></p><p id="pricing-commission-summary"></p></div>
+                            <div class="form-actions"><button type="button" class="btn-secondary-profile" id="pricing-reload">Reload saved values</button><button type="submit" class="btn-submit" id="pricing-save"><i class="fa-solid fa-floppy-disk"></i> Save</button></div>
+                        </fieldset>
+                        <p id="pricing-feedback" class="profile-feedback" role="status" aria-live="polite">Loading saved pricing settings…</p>
+                        <p id="pricing-last-saved" class="pricing-last-saved"></p>
+                    </form>
+                </div>
+            </section>
+
             <section id="my-profile" class="tab-content">
                 <div class="section-header">
                     <h2><i class="fa-solid fa-user"></i> My Profile</h2>

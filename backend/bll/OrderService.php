@@ -5,8 +5,9 @@
  * Regras do enunciado (secção 5, "Courier Order Pricing Model"):
  *   Peso volumétrico (kg) = Volume (m3) x 200
  *   Peso faturável (kg)   = MAX(peso real total, peso volumétrico total)
- *   Standard = 3,50 + distancia por escaloes (0,60/0,45) + peso por escaloes (0,15/0,08/0,04).
- *   Express = Standard x 1,40. Divisao: estafeta 80%, TrustPort 20%.
+ *   Base = Fee_base + distancia OSRM x Rate_km + peso taxavel x Rate_kg.
+ *   Standard = Base x 1,0; Express = Base x multiplicador configurado.
+ *   Tarifas e comissao sao definidas pelo administrador em pricing_settings.
  *
  * A distância é a distância por ESTRADA entre origem e destino, pedida pelo servidor
  * à API OSRM (OpenStreetMap). O preço é sempre calculado aqui, no servidor:
@@ -21,7 +22,6 @@ require_once __DIR__ . '/AuthService.php';
 class OrderService
 {
     private const VOLUMETRIC_FACTOR = 200;   // 1 m3 = 200 kg (enunciado, secção 5.1)
-    private const COURIER_SHARE = 0.80;
     private const OSRM_URL = 'https://router.project-osrm.org/route/v1/driving/';
     private const SERVICE_MAP = ['standard' => 'standard', 'express' => 'express', 'priority' => 'express'];
 
@@ -75,6 +75,8 @@ class OrderService
                 'distance_km'            => $quote['distance_km'],
                 'service_type'           => $order['service_type'],
                 'price'                  => $quote['price'],
+                'pricing_setting_id'     => $quote['pricing_setting_id'],
+                'platform_commission_percent' => $quote['platform_commission_percent'],
                 'notes'                  => $order['notes'],
             ]);
             foreach ($order['products'] as $product) {
@@ -384,20 +386,17 @@ class OrderService
             + ['distance_source' => $route['source']];
     }
 
-    /** Progressive tiers; only the quantity above each boundary uses the next rate. */
+    /** Exact linear equation. Round only the final service total to cents. */
     private function calculatePrice(array $order, array $pricing, float $km): array
     {
         $feeBase = (float) $pricing['fee_base'];
         $volumetric = $order['total_volume'] * self::VOLUMETRIC_FACTOR;
         $chargeable = max($order['total_weight'], $volumetric);
-        $distanceCharge = round(min($km, 50) * (float) $pricing['rate_km']
-            + max(0, $km - 50) * (float) $pricing['rate_km_after_50'], 2);
-        $weightCharge = round(min($chargeable, 50) * (float) $pricing['rate_kg']
-            + min(max(0, $chargeable - 50), 450) * (float) $pricing['rate_kg_after_50']
-            + max(0, $chargeable - 500) * (float) $pricing['rate_kg_after_500'], 2);
-        $standard = round($feeBase + $distanceCharge + $weightCharge, 2);
+        $distanceCharge = $km * (float) $pricing['rate_km'];
+        $weightCharge = $chargeable * (float) $pricing['rate_kg'];
+        $base = $feeBase + $distanceCharge + $weightCharge;
         $multiplier = $order['service_type'] === 'express' ? (float) $pricing['express_multiplier'] : 1.0;
-        $total = round($standard * $multiplier, 2);
+        $total = round($base * $multiplier, 2);
 
         return [
             'distance_km'           => $km,
@@ -407,16 +406,15 @@ class OrderService
             'chargeable_weight_kg'  => round($chargeable, 2),
             'fee_base'              => $feeBase,
             'rate_km'               => (float) $pricing['rate_km'],
-            'rate_km_after_50'      => (float) $pricing['rate_km_after_50'],
             'rate_kg'               => (float) $pricing['rate_kg'],
-            'rate_kg_after_50'      => (float) $pricing['rate_kg_after_50'],
-            'rate_kg_after_500'     => (float) $pricing['rate_kg_after_500'],
+            'pricing_setting_id'   => (int) $pricing['setting_id'],
+            'platform_commission_percent' => (float) $pricing['platform_commission_percent'],
             'service_type'          => $order['service_type'],
             'service_multiplier'    => $multiplier,
-            'standard_price'        => $standard,
-            'service_surcharge'     => round($total - $standard, 2),
-            'distance_charge'       => $distanceCharge,
-            'weight_charge'         => $weightCharge,
+            'standard_price'        => round($base, 2),
+            'service_surcharge'     => round($total - round($base, 2), 2),
+            'distance_charge'       => round($distanceCharge, 2),
+            'weight_charge'         => round($weightCharge, 2),
             'price'                 => $total,
         ];
     }
@@ -467,7 +465,7 @@ class OrderService
     private const PAYMENT_METHODS = ['card', 'mbway', 'paypal', 'multibanco'];
 
     /** Inicia o pagamento de uma encomenda por pagar. Devolve o URL da página do MockGateway. */
-    public function pay(int $orderId, string $method, string $returnUrl): array
+    public function pay(int $orderId, string $method, string $returnUrl, array $details = []): array
     {
         $session  = AuthService::requireRole('client');
         $clientId = (int) $session['client_id'];
@@ -486,6 +484,7 @@ class OrderService
         if (!in_array($method, self::PAYMENT_METHODS, true)) {
             throw new InvalidArgumentException('Choose a valid payment method.');
         }
+        $maskedDetails = $this->maskedPaymentDetails($method, $details);
 
         // O MockGateway mostra o valor tal como o recebe, por isso vai em euros com 2 casas decimais: 6,31 EUR -> 6.31
         $intent = $this->gateway('POST', '/v1/payment_intents', [
@@ -502,8 +501,21 @@ class OrderService
             throw new RuntimeException('The payment gateway did not return a payment page.', 502);
         }
 
-        $this->orders->createPayment($orderId, $method, $intent['id']);
+        $this->orders->createPayment($orderId, $method, $intent['id'], $maskedDetails);
         return ['payment_url' => $paymentUrl, 'payment_id' => $intent['id']];
+    }
+
+    /** Only the last four digits cross the application boundary; never accept raw card/CVV data. */
+    private function maskedPaymentDetails(string $method, array $details): string
+    {
+        if (!in_array($method, ['mbway', 'card'], true)) {
+            throw new InvalidArgumentException('Choose MB WAY or Card.');
+        }
+        if (array_diff(array_keys($details), ['last_four']) || !is_string($details['last_four'] ?? null)
+            || !preg_match('/^[0-9]{4}$/D', $details['last_four'])) {
+            throw new InvalidArgumentException('Provide a valid masked payment reference.');
+        }
+        return ($method === 'card' ? 'Card **** ' : 'MB WAY ***** ') . $details['last_four'];
     }
 
     /** Express is a deadline; Standard is the earliest permitted delivery. */
@@ -551,8 +563,6 @@ class OrderService
 
         if ($status === 'succeeded') {
             $price      = (float) $payment['price'];
-            $courier    = round($price * self::COURIER_SHARE, 2); // 80% para o estafeta
-            $commission = round($price - $courier, 2);           // 20% para a TrustPort; resto exato em centimos
 
             Database::beginTransaction();
             try {
@@ -561,6 +571,9 @@ class OrderService
                     Database::commit();
                     return ['order_id' => $orderId, 'result' => $payment['payment_status']];
                 }
+                $split = $this->splitPayment($price, (float) $payment['platform_commission_percent']);
+                $courier = $split['courier'];
+                $commission = $split['commission'];
                 $paidAt = new DateTimeImmutable('now', new DateTimeZone('Europe/Lisbon'));
                 $schedule = $this->paymentSchedule($payment, $paidAt);
                 $this->orders->approvePayment((int) $payment['payment_id'], $courier, $commission, $paidAt->format('Y-m-d H:i:s'));
@@ -586,6 +599,12 @@ class OrderService
 
         // 'processing' ou 'requires_action': ainda sem resultado final
         return ['order_id' => $orderId, 'result' => 'pending', 'gateway_status' => $status];
+    }
+
+    private function splitPayment(float $price, float $platformPercent): array
+    {
+        $commission = round($price * $platformPercent / 100, 2);
+        return ['commission' => $commission, 'courier' => round($price - $commission, 2)];
     }
 
     /** Pedido HTTP à API do MockGateway, com a chave secreta (Bearer). */

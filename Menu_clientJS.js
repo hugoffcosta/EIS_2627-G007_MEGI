@@ -43,7 +43,7 @@ fetch('backend/api/auth.php?action=me')
   window.addEventListener('focus',loadOrders);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)loadOrders();});
     // Sprint 2 (WP1): pagamento com o MockGateway. O servidor cria o pagamento e devolve o URL da página de pagamento.
-  async function startPayment(orderId,method){try{const response=await fetch('backend/api/orders.php?action=pay',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({order_id:orderId,payment_method:method})}),data=await response.json();if(!response.ok||!data.ok){alert(data.error||'Could not start the payment.');return false;}window.location.href=data.payment_url;return true;}catch{alert('Could not reach the server. Check that Apache and MySQL are running in XAMPP.');return false;}}
+  async function startPayment(orderId,method,details){try{const response=await fetch('backend/api/orders.php?action=pay',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({order_id:orderId,payment_method:method,payment_details:details})}),data=await response.json();if(!response.ok||!data.ok){alert(data.error||'Could not start the payment.');return false;}window.location.href=data.payment_url;return true;}catch{alert('Could not reach the server. Check that Apache and MySQL are running in XAMPP.');return false;}}
   // Ao voltar do MockGateway (…/Menu_clientHTML.html?payment_intent=pi_…), o servidor confirma o resultado junto do MockGateway.
   async function handlePaymentReturn(){const intent=new URLSearchParams(location.search).get('payment_intent');if(!intent)return;history.replaceState(null,'',location.pathname+'#orders');showView();try{const response=await fetch('backend/api/orders.php?action=confirm_payment',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({payment_intent:intent})}),data=await response.json();if(!response.ok||!data.ok)notify('Payment not confirmed',data.error||'Could not confirm the payment.');else if(data.result==='approved')notify('Payment approved',`ORD-${data.order_id} is paid and was sent to couriers.`);else if(data.result==='declined')notify('Payment cancelled',`ORD-${data.order_id} was not paid. You can try again with "Pay now".`);else notify('Payment pending',`ORD-${data.order_id}: the payment has no final result yet. You can try again with "Pay now".`);}catch{notify('Payment not confirmed','Could not reach the server to confirm the payment.');}loadOrders();}
   const toNumber=val=>Number(val);
@@ -101,7 +101,7 @@ fetch('backend/api/auth.php?action=me')
   $('client-rating-form').addEventListener('submit',event=>{event.preventDefault();if(!ratingOrder)return;const ratings=readJSON(RATING_KEY,{}),allRatings=ratings&&typeof ratings==='object'&&!Array.isArray(ratings)?ratings:{},score=Number($('client-rating-score').value);allRatings[ratingOrder.id]={score,comment:$('client-rating-comment').value.trim(),createdAt:now()};if(!safeWrite(RATING_KEY,allRatings)){$('client-rating-feedback').textContent='Could not save your rating. Browser storage might be blocked or full.';return;}notify('Courier rated',`Your rating for ${ratingOrder.courier||'the courier'} was saved.`);$('client-rating-dialog').close();ratingOrder=null;renderAll();});
   function orderCard(order){const card=node('article','client-order-card'),top=node('div','client-order-top');top.append(node('span','client-order-id',order.id),node('span',`status-badge ${clsForStatus(order.status)}`,order.status));card.append(top,node('h3','',`${order.origin} → ${order.destination}`));if(order.demoMessage)card.append(node('p','client-demo-context',order.demoMessage));else if(order.demoExample)card.append(node('p','client-demo-context',`No one was home at the delivery attempt; the parcel was left at ${order.pickupPoint}.`));const dl=node('dl','client-order-meta');for(const [label,value] of [[order.service==='Express'?'Deliver by':'Deliver no earlier than',order.expectedDeliveryAt?formattedDate(order.expectedDeliveryAt):'Calculated after payment'],['Products',`${order.products?.length||1} item(s)`],['Total weight',`${fmt(order.weight,3)} kg`],['Created',formattedDate(order.createdAt)]]){const r=node('div');r.append(node('dt','',label),node('dd','',value));dl.append(r);}card.append(dl);if(order.status==='Completed'&&order.courier)card.append(node('p','client-courier-assignment',`Courier: ${order.courier}`));const acts=node('div','client-order-actions');const view=node('button','client-text-link','View details →');view.type='button';view.addEventListener('click',()=>{openDetails(order);loadOrders();});acts.append(view);
     if(order.status==='Completed'){const saved=courierRating(order.id);if(saved)acts.append(node('span','client-rating-saved',`Rated ${saved.score}/5 ★`));const rate=node('button','client-text-link',saved?'Update rating':'Rate courier');rate.type='button';rate.addEventListener('click',()=>openCourierRating(order));acts.append(rate);}
-        if(order.status==='Initiated'){const pay=node('button','client-text-link','Pay now →');pay.type='button';pay.addEventListener('click',()=>startPayment(order.orderId,''));acts.append(pay);}
+        if(order.status==='Initiated'){const pay=node('button','client-text-link','Pay now →');pay.type='button';pay.addEventListener('click',()=>openPaymentForm(order));acts.append(pay);}
     if(order.status==='Initiated'){const cancel=node('button','client-cancel-button','Cancel Order');cancel.type='button';cancel.setAttribute('aria-label',`Cancel ${order.id}`);cancel.addEventListener('click',async()=>{if(!confirm(`Cancel order ${order.id}?`))return;try{const response=await fetch('backend/api/orders.php?action=cancel',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({order_id:order.orderId})}),data=await response.json();if(!response.ok||!data.ok){alert(data.error||'Could not cancel this order.');}else notify('Order cancelled',`${order.id} was cancelled.`);}catch{alert('Could not reach the server. Check that Apache and MySQL are running in XAMPP.');}loadOrders();});acts.append(cancel);}
     card.append(acts);return card;
   }
@@ -142,10 +142,10 @@ fetch('backend/api/auth.php?action=me')
   function orderPayload(){const coords=coordValues();return {origin_lat:coords?.origin[0],origin_lng:coords?.origin[1],dest_lat:coords?.dest[0],dest_lng:coords?.dest[1],products:productItems(),service_type:$('client-order-service').value};}
   function readyForQuote(){const items=productItems();return !!coordValues()&&items.length>0&&items.every(x=>x.quantity>=1&&Number.isInteger(x.quantity)&&x.weight>0&&x.volume>0);}
   function updateOrderPrice(){const output=$('client-order-price'),note=$('client-order-price-note');clearTimeout(quoteTimer);const request=++quoteRequest;if(!readyForQuote()){output.textContent='—';note.textContent='Complete the pickup and destination points and the product details to calculate the price.';return;}output.textContent='…';note.textContent='Calculating the price on the server…';quoteTimer=setTimeout(async()=>{try{const response=await fetch('backend/api/orders.php?action=quote',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(orderPayload())}),q=await response.json();if(request!==quoteRequest)return;if(!response.ok||!q.ok){output.textContent='—';note.textContent=q.error||'Could not calculate the price.';return;}output.textContent=euro(q.price);note.textContent=
-          (q.service_type==='express'?'Express × '+fmt(q.service_multiplier)+' (+40%)':'Standard × '+fmt(q.service_multiplier))+': '+euro(q.standard_price)+' Standard → '+euro(q.price)+'.\n'+
-          'Base: '+euro(q.fee_base)+'. Road distance (OSRM): '+fmt(q.distance_km)+' km — first 50 km at '+euro(q.rate_km)+'/km; remaining km at '+euro(q.rate_km_after_50)+'/km. Distance cost: '+euro(q.distance_charge)+'.\n'+
           'Chargeable weight = MAX('+fmt(q.total_weight_kg,3)+' kg, '+fmt(q.total_volume_m3,4)+' m³ × 200) = '+fmt(q.chargeable_weight_kg,3)+' kg.\n'+
-          'Progressive weight tiers: first 50 kg at '+euro(q.rate_kg)+'/kg; next 450 kg at '+euro(q.rate_kg_after_50)+'/kg; above 500 kg at '+euro(q.rate_kg_after_500)+'/kg. Weight cost: '+euro(q.weight_charge)+'.';}catch{if(request===quoteRequest){output.textContent='—';note.textContent='Could not reach the server to calculate the price.';}}},400);}
+          'Base price = '+euro(q.fee_base)+' + ('+fmt(q.distance_km)+' road km via OSRM × '+euro(q.rate_km)+'/km) + ('+fmt(q.chargeable_weight_kg,3)+' chargeable kg × '+euro(q.rate_kg)+'/kg) = '+euro(q.standard_price)+'.\n'+
+          (q.service_type==='express'?'Express × '+fmt(q.service_multiplier)+' (+'+fmt((q.service_multiplier-1)*100)+'%)':'Standard × 1.0')+' → '+euro(q.price)+'.';}catch{if(request===quoteRequest){output.textContent='—';note.textContent='Could not reach the server to calculate the price.';}}},400);}
+  setInterval(()=>{if(!document.hidden&&!document.querySelector('[data-client-view="book"]').hidden&&readyForQuote())updateOrderPrice();},30000);
   const pickupPointForProfile=()=>{const city=(profile.city||'').trim(),postal=(profile.postal||'').replace(/\D/g,''),normalized=city.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();const points=[{name:'Porto Centro Pickup Point',cities:['porto'],prefixes:['4000','4050','4100','4150']},{name:'Matosinhos Pickup Point',cities:['matosinhos'],prefixes:['4450','4460']},{name:'Maia Pickup Point',cities:['maia'],prefixes:['4470']},{name:'Gaia Central Pickup Point',cities:['gaia','vila nova de gaia'],prefixes:['4400','4410','4430']},{name:'Lisboa Centro Pickup Point',cities:['lisboa','lisbon'],prefixes:['1000','1050','1100','1150','1200','1300']},{name:'Coimbra Centro Pickup Point',cities:['coimbra'],prefixes:['3000','3030']},{name:'Braga Centro Pickup Point',cities:['braga'],prefixes:['4700']}];const point=points.find(item=>item.cities.includes(normalized))||points.find(item=>item.prefixes.some(prefix=>postal.startsWith(prefix)));return point?`${point.name} (nearest pickup point for ${city||postal})`:`Pickup Point near ${city||postal||'your registered area'}`;};
   function demoAttemptOrder(){const pickupPoint=pickupPointForProfile();return {id:'ORD-ATTEMPT-001',demoExample:true,client:profile.name,ownerEmail:profile.email,origin:'Porto',destination:profile.city||'Porto',pickup:'FEUP, Rua Dr. Roberto Frias, Porto',dropoff:[profile.address,profile.postal,profile.city].filter(Boolean).join(', '),products:[{quantity:1,description:'Parcel',category:'Other'}],cargo:'Parcel',weight:1,volume:0.1,vehicle:'Vehicle',date:localDay(),service:'Standard',status:'Delivery attempt unsuccessful',createdAt:demoAttemptTimestamp(0),originLat:null,originLng:null,destLat:null,destLng:null,pickupPoint,timeline:[{status:'Initiated',date:demoAttemptTimestamp(0)},{status:'Accepted',date:demoAttemptTimestamp(10)},{status:'Picked up',date:demoAttemptTimestamp(20)},{status:'In transit',date:demoAttemptTimestamp(40)},{status:'Out for delivery',date:demoAttemptTimestamp(55)},{status:'Delivery attempt unsuccessful',date:demoAttemptTimestamp(60),reason:'No one was home',pickupPoint}]};}
   function demoCompletedOrder(){const start=Date.now()-24*60*60*1000,timestamp=minutes=>new Date(start+minutes*60*1000).toISOString(),dropoff=[profile.address,profile.postal,profile.city].filter(Boolean).join(', ');return {id:'ORD-COMPLETE-001',client:profile.name,ownerEmail:profile.email,origin:'Porto',destination:profile.city||'Porto',pickup:'FEUP, Rua Dr. Roberto Frias, Porto',dropoff,products:[{quantity:1,description:'Parcel',category:'Other'}],cargo:'Parcel',weight:1,volume:0.1,vehicle:'Van 04',courier:'Miguel Santos',date:timestamp(120).slice(0,10),service:'Standard',status:'Completed',createdAt:timestamp(0),originLat:null,originLng:null,destLat:null,destLng:null,timeline:[{status:'Initiated',date:timestamp(0)},{status:'Accepted',date:timestamp(15)},{status:'Picked up',date:timestamp(40)},{status:'In transit',date:timestamp(75)},{status:'Out for delivery',date:timestamp(100)},{status:'Completed',date:timestamp(120)}]};}
@@ -236,13 +236,50 @@ fetch('backend/api/auth.php?action=me')
   updateServiceTiming();
   updateOrderPrice();
   const orderForm=$('client-order-form');
-  // Sprint 2 (WP1): os dados do cartão / MB WAY já não são pedidos aqui: o pagamento é feito na página segura do MockGateway (redirect)
-  function updatePaymentDetails(){const method=orderForm.querySelector('input[name="client-payment-method"]:checked')?.value,label=method==='card'?'Card':method==='mbway'?'MB WAY':'';$('client-payment-redirect-note').textContent=label?`${label} selected. After you submit the order, you will complete the payment on the secure MockGateway page and then return here.`:'You will complete the payment on the secure MockGateway page. No card or phone details are entered on Trustport.';}
-  orderForm.querySelectorAll('input[name="client-payment-method"]').forEach(radio=>radio.addEventListener('change',updatePaymentDetails));
+  function updatePaymentDetails(form=orderForm){
+    const method=form.querySelector('input[name="client-payment-method"]:checked')?.value;
+    for(const group of form.querySelectorAll('[data-payment-group]')){
+      const active=group.dataset.paymentGroup===method;group.hidden=!active;
+      group.querySelectorAll('input').forEach(input=>{input.disabled=!active;input.required=active;input.setCustomValidity('');if(!active)input.value='';});
+    }
+  }
+  function paymentReference(form){
+    const method=form.querySelector('input[name="client-payment-method"]:checked')?.value;
+    const field=key=>form.querySelector('[data-payment-detail="'+key+'"]');
+    for(const input of form.querySelectorAll('[data-payment-detail]'))input.setCustomValidity('');
+    if(method==='card'){
+      const match=/^(0[1-9]|1[0-2])\/([0-9]{2})$/.exec(field('expiry').value),now=new Date();
+      if(match&&(2000+Number(match[2])<now.getFullYear()||(2000+Number(match[2])===now.getFullYear()&&Number(match[1])<now.getMonth()+1)))field('expiry').setCustomValidity('This card has expired.');
+      if(!field('holder').value.trim())field('holder').setCustomValidity('Enter the cardholder name.');
+    }
+    for(const input of form.querySelectorAll('input[required]'))if(!input.checkValidity()){input.reportValidity();return null;}
+    if(!['mbway','card'].includes(method))return null;
+    return {last_four:field(method==='card'?'number':'phone').value.replace(/\D/g,'').slice(-4)};
+  }
+  function openPaymentForm(order){
+    const dialog=document.createElement('dialog');dialog.className='courier-dialog compact-dialog';
+    const form=document.createElement('form');form.noValidate=true;
+    form.append(node('h2','', 'Pay ORD-'+order.orderId));
+    form.append(orderForm.querySelector('.client-payment-method').cloneNode(true),$('payment-redirect-info').cloneNode(true));
+    // Cloned controls need unique ids so labels and accessibility stay associated.
+    form.querySelectorAll('[id]').forEach(element=>{const old=element.id;element.id='retry-'+old;form.querySelectorAll('label[for="'+old+'"]').forEach(label=>label.htmlFor=element.id);});
+    form.querySelector('[aria-labelledby]')?.setAttribute('aria-labelledby','retry-payment-redirect-title');
+    form.querySelectorAll('[data-payment-detail]').forEach(input=>input.value='');
+    form.querySelectorAll('input[name="client-payment-method"]').forEach(radio=>{radio.checked=radio.value===order.paymentMethod;radio.addEventListener('change',()=>updatePaymentDetails(form));});
+    const actions=node('div','client-form-actions'),cancel=node('button','back-button','Cancel'),submit=node('button','submit-button','Continue to payment');cancel.type='button';submit.type='submit';
+    cancel.addEventListener('click',()=>dialog.close());actions.append(cancel,submit);form.append(actions);dialog.append(form);document.body.append(dialog);
+    dialog.addEventListener('close',()=>{form.reset();dialog.remove();});
+    form.addEventListener('input',event=>event.target.setCustomValidity?.(''));
+    form.addEventListener('submit',async event=>{event.preventDefault();const details=paymentReference(form);if(!details)return;submit.disabled=true;const method=form.querySelector('input[name="client-payment-method"]:checked').value;form.querySelectorAll('[data-payment-detail]').forEach(input=>input.value='');try{if(await startPayment(order.orderId,method,details))dialog.close();}finally{submit.disabled=false;}});
+    updatePaymentDetails(form);dialog.showModal();
+  }
+  orderForm.querySelectorAll('input[name="client-payment-method"]').forEach(radio=>radio.addEventListener('change',()=>updatePaymentDetails()));
+  orderForm.addEventListener('input',event=>{if(event.target.matches('[data-payment-detail]'))event.target.setCustomValidity('');});
   updatePaymentDetails();
   function checkControl(field){field.removeAttribute('aria-invalid');if(!field.checkValidity()){field.setAttribute('aria-invalid','true');field.focus();return false;}return true;}
   orderForm.addEventListener('submit',async event=>{
     event.preventDefault();const feedback=$('client-order-feedback');feedback.textContent='';
+    const paymentDetails=paymentReference(orderForm);if(!paymentDetails){feedback.textContent='Please check your payment details.';return;}
     for(const el of [ ...orderForm.querySelectorAll('input[required],select[required]')])if(!checkControl(el)){feedback.textContent='Please fill out all required fields with valid values.';return;}
     if(!coordValues()){feedback.textContent='Latitude must be between −90 and 90 and longitude between −180 and 180.';$('origin-lat').focus();return;}
     const items=productItems();if(items.length===0||items.some(x=>!x.description.trim()||!(x.quantity>=1&&Number.isInteger(x.quantity))||!(x.weight>0&&x.volume>0))){feedback.textContent='At least one valid product is required. Each product needs a description, quantity, weight and volume.';return;}
@@ -253,7 +290,7 @@ fetch('backend/api/auth.php?action=me')
     try{const response=await fetch('backend/api/orders.php?action=create',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),data=await response.json();if(!response.ok||!data.ok){feedback.textContent=data.error||'Could not save this order.';return;}
             notify('New order submitted',`ORD-${data.order_id} was saved (${euro(data.price)}). Opening the payment page…`);
       orderForm.reset();products.replaceChildren();productNo=0;addProduct();refreshMap();updateOrderPrice();
-      if(await startPayment(data.order_id,paymentMethod))return;
+      if(await startPayment(data.order_id,paymentMethod,paymentDetails))return;
       await loadOrders();location.hash='orders';
     }catch{feedback.textContent='Could not reach the server. Check that Apache and MySQL are running in XAMPP.';}finally{if(submitButton)submitButton.disabled=false;}
   });

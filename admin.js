@@ -754,3 +754,44 @@ document.addEventListener('DOMContentLoaded', syncPayrollKPI);
 
     load();
 })();
+
+// Pricing Settings: authenticated administrator, persisted in pricing_settings.
+(() => {
+    const form=document.getElementById('pricing-settings-form');if(!form)return;
+    const fieldset=document.getElementById('pricing-settings-fields'),feedback=document.getElementById('pricing-feedback');
+    const keys=['fee_base','rate_km','rate_kg','express_multiplier','platform_commission_percent'];
+    let version=null,busy=false,dirty=false;
+    const field=key=>form.elements.namedItem(key);
+    const amount=n=>new Intl.NumberFormat('en-GB',{minimumFractionDigits:2,maximumFractionDigits:2}).format(n);
+    function message(text,state=''){feedback.textContent=text;feedback.dataset.state=state;}
+    function preview(){
+        const values=Object.fromEntries(keys.map(key=>[key,Number(field(key).value)]));
+        document.getElementById('pricing-formula').textContent='Base price = €'+amount(values.fee_base)+' + road distance × €'+amount(values.rate_km)+' + chargeable weight × €'+amount(values.rate_kg)+'.';
+        document.getElementById('pricing-regimes').textContent='Standard: base price × 1.0. Express: base price × '+values.express_multiplier+' (+'+amount((values.express_multiplier-1)*100)+'%).';
+        document.getElementById('pricing-commission-summary').textContent='TrustPort: '+amount(values.platform_commission_percent)+'% of the total. Courier: '+amount(100-values.platform_commission_percent)+'%. Commission is included in the total price.';
+    }
+    function populate(pricing){
+        version=pricing.setting_id;keys.forEach(key=>field(key).value=Number(pricing[key]).toFixed(2));
+        dirty=false;preview();
+        document.getElementById('pricing-last-saved').textContent='Last saved: '+String(pricing.updated_at).replace('T',' ')+'.';
+    }
+    async function load(){
+        if(busy)return;busy=true;fieldset.disabled=true;message('Loading saved pricing settings…');
+        try{const response=await fetch('backend/api/pricing.php',{cache:'no-store'}),data=await response.json();if(!response.ok||!data.ok)throw Error(data.error||'Could not load pricing settings.');populate(data.pricing);message('Current rates loaded.');}
+        catch(error){message(error.message,'error');}
+        finally{busy=false;fieldset.disabled=version===null;}
+    }
+    form.addEventListener('input',()=>{dirty=true;preview();});
+    document.getElementById('pricing-reload').addEventListener('click',load);
+    form.addEventListener('submit',async event=>{
+        event.preventDefault();if(busy||version===null||!form.reportValidity())return;
+        const body={setting_id:version,...Object.fromEntries(keys.map(key=>[key,Number(field(key).value)]))};
+        busy=true;fieldset.disabled=true;message('Saving pricing settings…');
+        try{const response=await fetch('backend/api/pricing.php',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),data=await response.json();if(!response.ok||!data.ok)throw Error(data.error||'Could not save pricing settings.');populate(data.pricing);message('Saved. New orders now use these rates and commission.','success');}
+        catch(error){message(error.message,'error');}
+        finally{busy=false;fieldset.disabled=false;}
+    });
+    document.querySelector('a[href="#pricing-settings"]').addEventListener('click',()=>{if(!dirty)load();});
+    load();
+    if(location.hash==='#pricing-settings')switchTab(null,'pricing-settings');
+})();

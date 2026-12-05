@@ -564,7 +564,23 @@ document.addEventListener('click', async event => {
         const saved=JSON.parse(sessionStorage.getItem(courierSessionKey)||'{}');
         if(saved&&typeof saved==='object'&&!Array.isArray(saved))savedCourierSession=saved;
     } catch {}
-    let workPreference=['express','standard'].includes(savedCourierSession.mode)?savedCourierSession.mode:null;
+    let workPreference=null, preferenceReady=false, preferenceLoading=false;
+    let preferencePeriod=null;
+    const currentPeriod=()=>new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Lisbon',year:'numeric',month:'2-digit'}).format(new Date());
+    async function loadWorkPreference() {
+        if(preferenceLoading)return;preferenceLoading=true;
+        try {
+            const response=await fetch('backend/api/work_preference.php',{cache:'no-store'}),data=await response.json();
+            if(!response.ok||!data.ok)throw Error(data.error||'Could not load work preference.');
+            workPreference=data.preference?.regime_type||null;preferenceReady=true;preferencePeriod=currentPeriod();
+            available.checked=!!workPreference&&(pendingAvailability||savedCourierSession.available===true);
+            if(workPreference)pendingAvailability=false;
+            saveCourierSession();
+            if(workPreference&&workModeDialog.open)workModeDialog.close();
+            render();maybePromptWorkMode();notifyNewOffers();
+        } catch(error) {feedback.textContent=error.message;}
+        finally {preferenceLoading=false;}
+    }
     let pendingAvailability=false;
     const workModeDialog=$('work-mode-dialog');
     const currentWorkMode=()=>workPreference;
@@ -576,23 +592,31 @@ document.addEventListener('click', async event => {
         $('choose-work-mode').hidden=!!mode;
     }
     function openWorkMode() {
-        if(currentWorkMode())return;
+        if(!preferenceReady||currentWorkMode())return;
         if(document.querySelector('dialog[open]'))return;
         $('work-mode-form').reset();$('work-mode-feedback').textContent='';workModeDialog.showModal();
     }
     function maybePromptWorkMode() {
-        if(!currentWorkMode()&&!document.hidden)openWorkMode();
+        if(preferencePeriod!==currentPeriod()){preferenceReady=false;workPreference=null;available.checked=false;render();loadWorkPreference();return;}
+        if(preferenceReady&&!currentWorkMode()&&!document.hidden)openWorkMode();
     }
     $('choose-work-mode').addEventListener('click',openWorkMode);
-    $('work-mode-form').addEventListener('submit',event=>{
+    $('work-mode-form').addEventListener('submit',async event=>{
         event.preventDefault();
         if(currentWorkMode())return;
         const mode=$('work-mode-form').querySelector('input[name="work_mode"]:checked')?.value;
         if(!['express','standard'].includes(mode)){$('work-mode-feedback').textContent='Choose Express or Standard.';return;}
-        workPreference=mode;saveCourierSession();
-        const resumeAvailability=pendingAvailability;pendingAvailability=false;
-        workModeDialog.close();render();
-        if(resumeAvailability)goAvailable();
+        const submit=$('work-mode-form').querySelector('[type="submit"]');
+        if(submit.disabled)return;submit.disabled=true;
+        try {
+            const response=await fetch('backend/api/work_preference.php',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({regime_type:mode})}),data=await response.json();
+            if(!response.ok||!data.ok)throw Error(data.error||'Could not save work preference.');
+            workPreference=data.preference.regime_type;preferenceReady=true;preferencePeriod=currentPeriod();saveCourierSession();
+            const resumeAvailability=pendingAvailability;pendingAvailability=false;
+            workModeDialog.close();render();
+            if(resumeAvailability)goAvailable();
+        } catch(error){$('work-mode-feedback').textContent=error.message;}
+        finally{submit.disabled=false;}
     });
     workModeDialog.addEventListener('cancel',event=>{if(!currentWorkMode())event.preventDefault();});
     workModeDialog.addEventListener('close',()=>{if(!currentWorkMode())pendingAvailability=false;});
@@ -660,17 +684,6 @@ document.addEventListener('click', async event => {
     for(const [id,offset]of [['schedule-prev',-7],['schedule-next',7]])$(id).addEventListener('click',()=>{scheduleWeek=addDays(scheduleWeek,offset);renderSchedule(state());});
     $('schedule-today').addEventListener('click',()=>{scheduleWeek=weekStart(new Date());renderSchedule(state());});
     $('schedule-filter').addEventListener('change',()=>renderSchedule(state()));
-    const samples = [
-        {client:'Sofia Martins',origin:'Porto',destination:'Matosinhos',pickup:'Rua de Cedofeita, Porto',dropoff:'Avenida da Rep\u00fablica, Matosinhos',vehicle:'Not assigned',cargo:'4 parcels',weight:48,volume:2.4,earnings:24},
-        {client:'Miguel Lopes',origin:'Porto',destination:'Vila Nova de Gaia',pickup:'Rua de Santa Catarina, Porto',dropoff:'Avenida da Rep\u00fablica, Vila Nova de Gaia',vehicle:'Not assigned',cargo:'1 parcel',weight:3,volume:0.03,earnings:16.5},
-        {client:'Beatriz Sousa',origin:'Maia',destination:'Porto',pickup:'Centro da Maia',dropoff:'Rua de J\u00falio Dinis, Porto',vehicle:'Not assigned',cargo:'Pallets',weight:3000,volume:10,earnings:65}
-    ].flatMap((order,index)=>['express','standard'].map(type=>{
-        const pickup=type==='express'?new Date(Date.now()+hours(2+index*5)):new Date();
-        if(type==='standard'){pickup.setDate(pickup.getDate()+2+index*2);pickup.setHours(9+index,0,0,0);}
-        if(type==='express'&&index>0){pickup.setDate(new Date().getDate()+index*2);pickup.setHours(index===2?23:14,0,0,0);}
-        const expectedDelivery=new Date(pickup.getTime()+hours(type==='express'?2:3));
-        return {...order,requestKey:`proposal-${index+1}-${type}`,serviceType:type,earnings:type==='express'?Math.round(order.earnings*1.4*100)/100:order.earnings,pickupAt:pickup.toISOString(),expectedDeliveryAt:expectedDelivery.toISOString(),date:localDateKey(expectedDelivery)};
-    }));
     function catalog() {
         const value = read(catalogKey), seen = new Set();
         return (Array.isArray(value) ? value : []).filter(o => {
@@ -1697,7 +1710,7 @@ document.addEventListener('click', async event => {
     window.addEventListener('pageshow',render);
     render();
     notifyNewOffers();
-    setTimeout(maybePromptWorkMode,0);
+    loadWorkPreference();
     setInterval(maybePromptWorkMode,30000);
     loadAvailableOrders();loadCourierOrders();
     setInterval(()=>{if(!document.hidden){loadAvailableOrders();loadCourierOrders();}},5000);   // novas encomendas pagas aparecem sem recarregar a página

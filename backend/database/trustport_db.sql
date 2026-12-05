@@ -242,6 +242,8 @@ CREATE TABLE orders (
     distance_km             DECIMAL(8,2),                    -- distância por estrada (OSRM)
     service_type            ENUM('standard','express','same_day') NOT NULL DEFAULT 'standard',
     price                   DECIMAL(10,2) NOT NULL,
+    pricing_setting_id      INT NULL,
+    platform_commission_percent DECIMAL(5,2) NOT NULL DEFAULT 20.00,
     order_status            ENUM('pending','paid','assigned','in_transit','delivered','failed','cancelled','rto','returned') NOT NULL DEFAULT 'pending',
     attempt                 TINYINT NOT NULL DEFAULT 0,
     -- WP4: re-pesagem e retorno à origem (RTO)
@@ -282,6 +284,7 @@ CREATE TABLE payment (
     payment_method         ENUM('card','mbway','paypal','multibanco') NOT NULL,
     payment_status         ENUM('pending','approved','declined','refunded') NOT NULL DEFAULT 'pending',
     transaction_reference  VARCHAR(100) UNIQUE,
+    transaction_details    VARCHAR(40) NULL, -- masked reference only; never card number or CVV
     paid_at                DATETIME NULL,
     courier_amount         DECIMAL(10,2),
     comission_amount       DECIMAL(10,2),
@@ -382,12 +385,10 @@ CREATE TABLE pricing_settings (
     setting_id  INT AUTO_INCREMENT PRIMARY KEY,
     admin_id    INT NULL,
     fee_base    DECIMAL(6,2) NOT NULL,    -- taxa fixa (€)
-    rate_km     DECIMAL(6,2) NOT NULL,    -- EUR/km: primeiros 50 km
-    rate_km_after_50 DECIMAL(6,2) NOT NULL DEFAULT 0.45,
-    rate_kg     DECIMAL(6,2) NOT NULL,    -- EUR/kg: primeiros 50 kg taxaveis
-    rate_kg_after_50 DECIMAL(6,2) NOT NULL DEFAULT 0.08,
-    rate_kg_after_500 DECIMAL(6,2) NOT NULL DEFAULT 0.04,
+    rate_km     DECIMAL(6,2) NOT NULL,    -- EUR/km, equacao linear
+    rate_kg     DECIMAL(6,2) NOT NULL,    -- EUR/kg taxavel, equacao linear
     express_multiplier DECIMAL(4,2) NOT NULL DEFAULT 1.40,
+    platform_commission_percent DECIMAL(5,2) NOT NULL DEFAULT 20.00,
     updated_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (admin_id) REFERENCES admin_profile(admin_id) ON DELETE SET NULL
 ) ENGINE=InnoDB;
@@ -483,17 +484,17 @@ INSERT INTO product (product_id, client_id, category_id, description, weight_kg,
 
 -- Coordenadas reais no Porto (FEUP, Aliados, Boavista, Foz)
 -- Preços calculados com a fórmula do enunciado:
--- Base 3,50; distancia por escaloes 0,60/0,45; peso taxavel por escaloes 0,15/0,08/0,04.
--- Express = Standard x 1,40. Comissao: courier 80%, TrustPort 20%.
+-- Base linear 2,50 + km x 0,40 + MAX(peso real, volume x 200) x 0,30.
+-- Express = Base x 1,40. Comissao inicial: TrustPort 20%, editavel pelo admin.
 INSERT INTO orders (order_id, client_id, origin_lat, origin_long, dest_lat, dest_long, distance_km, expected_delivery_time, service_type, price, order_status, attempt) VALUES
-(1, 1, 41.178000, -8.596000, 41.148300, -8.611000, 4.20, '2026-11-18 18:00:00', 'express',  8.96, 'delivered',  1),
-(2, 1, 41.148300, -8.611000, 41.157600, -8.629100, 2.80, '2026-11-19 12:00:00', 'standard',  7.58, 'in_transit', 1),
-(3, 2, 41.157600, -8.629100, 41.151600, -8.674500, 4.10, '2026-11-20 17:00:00', 'standard',  6.41, 'pending',    0);
+(1, 1, 41.178000, -8.596000, 41.148300, -8.611000, 4.20, '2026-11-18 18:00:00', 'express',  6.90, 'delivered',  1),
+(2, 1, 41.148300, -8.611000, 41.157600, -8.629100, 2.80, '2026-11-19 12:00:00', 'standard',  8.42, 'in_transit', 1),
+(3, 2, 41.157600, -8.629100, 41.151600, -8.674500, 4.10, '2026-11-20 17:00:00', 'standard',  5.04, 'pending',    0);
 
 -- Exemplo de RTO (WP4): o cliente declarou 1,2 kg mas o estafeta mediu 6 kg
 INSERT INTO orders (order_id, client_id, origin_lat, origin_long, dest_lat, dest_long, distance_km, expected_delivery_time, service_type, price, order_status, attempt, actual_weight_kg, rto_fee, rto_reason) VALUES
-(4, 2, 41.151600, -8.674500, 41.178000, -8.596000, 9.50, '2026-11-24 15:00:00', 'standard', 9.38, 'rto', 1, 6.00, 6.42,
- 'Peso real (6,00 kg) superior ao declarado (1,20 kg). Diferenca de preco: 0,72 EUR + distancia origem-destino: 5,70 EUR.');
+(4, 2, 41.151600, -8.674500, 41.178000, -8.596000, 9.50, '2026-11-24 15:00:00', 'standard', 6.66, 'rto', 1, 6.00, 5.24,
+ 'Peso real (6,00 kg) superior ao declarado (1,20 kg). Diferenca de preco: 1,44 EUR + distancia origem-destino: 3,80 EUR.');
 
 -- Moradas das encomendas de teste
 UPDATE orders SET pickup_address = 'FEUP, Rua Dr. Roberto Frias, Porto',  dropoff_address = 'Avenida dos Aliados, Porto' WHERE order_id = 1;
@@ -509,9 +510,9 @@ INSERT INTO order_product (order_id, product_id, quantity) VALUES
 
 -- Divisao 80% estafeta / 20% TrustPort (comissao); arredondamento a centimos.
 INSERT INTO payment (order_id, payment_type, payment_method, payment_status, transaction_reference, paid_at, courier_amount, comission_amount) VALUES
-(1, 'order', 'card',  'approved', 'MOCK-TX-0001', '2026-11-18 09:00:00', 7.17, 1.79),
-(2, 'order', 'mbway', 'approved', 'MOCK-TX-0002', '2026-11-18 10:30:00', 6.06, 1.52),
-(4, 'order', 'card',  'approved', 'MOCK-TX-0003', '2026-11-23 09:00:00', 7.50, 1.88),
+(1, 'order', 'card',  'approved', 'MOCK-TX-0001', '2026-11-18 09:00:00', 5.52, 1.38),
+(2, 'order', 'mbway', 'approved', 'MOCK-TX-0002', '2026-11-18 10:30:00', 6.74, 1.68),
+(4, 'order', 'card',  'approved', 'MOCK-TX-0003', '2026-11-23 09:00:00', 5.33, 1.33),
 (4, 'rto',   'card',  'pending',  NULL,           NULL,                  NULL, NULL);
 
 INSERT INTO route (route_id, courier_id, route_status, accepted_at, started_at, completed_at, distance_km) VALUES
@@ -539,12 +540,12 @@ INSERT INTO notification_center (user_id, company_id, type, message) VALUES
 (4,    NULL, 'route',    'Foi-lhe atribuída uma nova rota.'),
 (7,    NULL, 'delivery', 'A sua encomenda #1 foi entregue.'),
 (NULL, 1,    'vehicle',  'O seguro do veículo EE-56-FF expirou.'),
-(8,    NULL, 'rto',      'A encomenda #4 está retida: o peso real é superior ao declarado. Pague 6,42 EUR para continuar.'),
+(8,    NULL, 'rto',      'A encomenda #4 está retida: o peso real é superior ao declarado. Pague 5,24 EUR para continuar.'),
 (3,    NULL, 'approval', 'O seu registo de staff aguarda aprovação.');
 
 -- Preços em vigor (valores do exemplo do enunciado)
-INSERT INTO pricing_settings (admin_id, fee_base, rate_km, rate_km_after_50, rate_kg, rate_kg_after_50, rate_kg_after_500, express_multiplier) VALUES
-(1, 3.50, 0.60, 0.45, 0.15, 0.08, 0.04, 1.40);
+INSERT INTO pricing_settings (admin_id, fee_base, rate_km, rate_kg, express_multiplier, platform_commission_percent) VALUES
+(1, 2.50, 0.40, 0.30, 1.40, 20.00);
 
 -- WP3: a encomenda 2 foi proposta primeiro ao João (recusou) e depois à Marta (aceitou)
 INSERT INTO dispatch_offer (order_id, courier_id, distance_km, offered_at, expires_at, response, responded_at) VALUES

@@ -7,6 +7,7 @@
  */
 
 require_once __DIR__ . '/Database.php';
+require_once __DIR__ . '/PricingDAL.php';
 
 class OrderDAL
 {
@@ -20,13 +21,7 @@ class OrderDAL
     /** Preços em vigor (a linha mais recente de pricing_settings, definida pelo admin). */
     public function findCurrentPricing(): ?array
     {
-        $row = $this->db->query(
-            'SELECT fee_base, rate_km, rate_km_after_50, rate_kg, rate_kg_after_50, rate_kg_after_500, express_multiplier
-             FROM pricing_settings
-             ORDER BY updated_at DESC, setting_id DESC
-             LIMIT 1'
-        )->fetch();
-        return $row ?: null;
+        return (new PricingDAL())->current();
     }
 
     /** Maior capacidade de um tipo de veículo (para recusar cargas que nenhum veículo leva). */
@@ -43,13 +38,15 @@ class OrderDAL
     {
         $stmt = $this->db->prepare(
             "INSERT INTO orders (client_id, pickup_address, dropoff_address, origin_lat, origin_long, dest_lat, dest_long,
-                                 pickup_at, requested_delivery_at, expected_delivery_time, distance_km, service_type, price, order_status, notes)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)"
+                                 pickup_at, requested_delivery_at, expected_delivery_time, distance_km, service_type, price,
+                                 pricing_setting_id, platform_commission_percent, order_status, notes)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)"
         );
         $stmt->execute([
             $o['client_id'], $o['pickup_address'], $o['dropoff_address'],
             $o['origin_lat'], $o['origin_long'], $o['dest_lat'], $o['dest_long'],
-            $o['pickup_at'], $o['requested_delivery_at'], $o['expected_delivery_time'], $o['distance_km'], $o['service_type'], $o['price'], $o['notes'],
+            $o['pickup_at'], $o['requested_delivery_at'], $o['expected_delivery_time'], $o['distance_km'], $o['service_type'], $o['price'],
+            $o['pricing_setting_id'] ?? null, $o['platform_commission_percent'] ?? 20, $o['notes'],
         ]);
         return (int) $this->db->lastInsertId();
     }
@@ -247,13 +244,13 @@ class OrderDAL
     }
 
     /** Regista uma tentativa de pagamento (estado 'pending') com a referência do MockGateway. */
-    public function createPayment(int $orderId, string $method, string $reference): void
+    public function createPayment(int $orderId, string $method, string $reference, ?string $details = null): void
     {
         $stmt = $this->db->prepare(
-            "INSERT INTO payment (order_id, payment_type, payment_method, payment_status, transaction_reference)
-             VALUES (?, 'order', ?, 'pending', ?)"
+            "INSERT INTO payment (order_id, payment_type, payment_method, payment_status, transaction_reference, transaction_details)
+             VALUES (?, 'order', ?, 'pending', ?, ?)"
         );
-        $stmt->execute([$orderId, $method, $reference]);
+        $stmt->execute([$orderId, $method, $reference, $details]);
     }
 
     /** Método usado na última tentativa de pagamento da encomenda (ou null). */
@@ -272,7 +269,7 @@ class OrderDAL
     {
         $stmt = $this->db->prepare(
             'SELECT p.payment_id, p.payment_status, p.order_id, o.client_id, o.price, o.order_status,
-                    o.service_type, o.pickup_at, o.requested_delivery_at
+                    o.service_type, o.pickup_at, o.requested_delivery_at, o.platform_commission_percent
              FROM payment p
              JOIN orders o ON o.order_id = p.order_id
              WHERE p.transaction_reference = ?' . ($lock ? ' FOR UPDATE' : '')
@@ -282,7 +279,7 @@ class OrderDAL
         return $row ?: null;
     }
 
-    /** Marca o pagamento como aprovado e guarda a divisao 80% estafeta / 20% TrustPort. */
+    /** Guarda a divisao calculada com a comissao configurada na encomenda. */
     public function approvePayment(int $paymentId, float $courierAmount, float $commission, string $paidAt): void
     {
         $stmt = $this->db->prepare(
@@ -327,7 +324,7 @@ class OrderDAL
     /**
      * Encomendas que um estafeta pode ver: estado 'paid' E com um pagamento da encomenda aprovado.
      * As duas condições juntas garantem que nenhuma encomenda por pagar chega aos estafetas.
-     * Devolve também o cliente, os totais de peso/volume e o valor que o estafeta recebe (80%).
+     * Devolve tambem o cliente, peso/volume e o valor do estafeta guardado no pagamento.
      */
     public function findPaidForCouriers(): array
     {

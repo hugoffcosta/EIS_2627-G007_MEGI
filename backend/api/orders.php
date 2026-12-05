@@ -68,7 +68,8 @@ try {
         $base = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off' ? 'https' : 'http') . '://' . $_SERVER['HTTP_HOST']
               . dirname(dirname(dirname($_SERVER['SCRIPT_NAME'])));
         $returnUrl = rtrim($base, '/') . '/Menu_clientHTML.html';
-        respond(200, ['ok' => true] + $service->pay((int) ($data['order_id'] ?? 0), (string) ($data['payment_method'] ?? ''), $returnUrl));
+        if (!is_array($data['payment_details'] ?? null)) throw new InvalidArgumentException('Payment details are required.');
+        respond(200, ['ok' => true] + $service->pay((int) ($data['order_id'] ?? 0), (string) ($data['payment_method'] ?? ''), $returnUrl, $data['payment_details']));
     }
 
     if ($method === 'POST' && $action === 'confirm_payment') {

@@ -164,3 +164,21 @@ CREATE TABLE IF NOT EXISTS vehicle_document_chunk (
     PRIMARY KEY (document_id, chunk_index),
     FOREIGN KEY (document_id) REFERENCES vehicle_document(document_id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
+
+-- 12. Tarifas lineares e comissao configuraveis no painel do Administrador.
+ALTER TABLE pricing_settings ADD COLUMN IF NOT EXISTS platform_commission_percent DECIMAL(5,2) NOT NULL DEFAULT 20.00;
+ALTER TABLE orders
+    ADD COLUMN IF NOT EXISTS pricing_setting_id INT NULL,
+    ADD COLUMN IF NOT EXISTS platform_commission_percent DECIMAL(5,2) NOT NULL DEFAULT 20.00;
+
+INSERT INTO pricing_settings (admin_id, fee_base, rate_km, rate_kg, express_multiplier, platform_commission_percent)
+SELECT NULL, 2.50, 0.40, 0.30, 1.40, 20.00
+WHERE NOT EXISTS (
+    SELECT 1 FROM (
+        SELECT * FROM pricing_settings ORDER BY updated_at DESC, setting_id DESC LIMIT 1
+    ) current_pricing
+    WHERE fee_base = 2.50 AND rate_km = 0.40 AND rate_kg = 0.30
+      AND express_multiplier = 1.40 AND platform_commission_percent = 20.00
+);
+-- Masked payment references (no raw financial credentials).
+ALTER TABLE payment ADD COLUMN IF NOT EXISTS transaction_details VARCHAR(40) NULL;
