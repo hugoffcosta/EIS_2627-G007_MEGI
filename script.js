@@ -113,27 +113,8 @@ function switchTab(evt, tabId) {
 
 // Fleet Directory Tab Logic
 function filterTableFleet(btnElement, filterValue) {
-    let container = btnElement.closest('.controls-section');
-    container.querySelectorAll('.tab-btn-pill').forEach(b => b.classList.remove('active'));
-    btnElement.classList.add('active');
-    
-    let mainRows = document.querySelectorAll('#tbody-fleet-dir .main-row');
-    document.getElementById('search-fleet-dir').value = '';
-    
-    mainRows.forEach(row => {
-        let type = row.getAttribute('data-type');
-        let status = row.getAttribute('data-status');
-        let detailsRow = row.nextElementSibling;
-        
-        if (filterValue === 'all' || type === filterValue || status === filterValue) {
-            row.style.display = '';
-        } else {
-            row.style.display = 'none';
-            if (detailsRow && detailsRow.classList.contains('active')) {
-                detailsRow.classList.remove('active');
-            }
-        }
-    });
+    btnElement.closest('.controls-section').querySelectorAll('.tab-btn-pill').forEach(button=>button.classList.toggle('active',button===btnElement));
+    window.staffFleetFilter?.();
 }
 
 // Payments & Billing Tab Logic (Live)
@@ -630,4 +611,61 @@ function toggleDetailsMap(id, lat1, lon1, lat2, lon2, originName, destName) {
     });
 
     load();
+})();
+// Live staff fleet directory. Database values are rendered as text, never HTML.
+(() => {
+    const body=document.getElementById('tbody-fleet-dir');if(!body)return;
+    const view=document.getElementById('view-fleet'),feedback=document.getElementById('staff-fleet-feedback');
+    const node=(tag,text,cls)=>{const element=document.createElement(tag);if(text!=null)element.textContent=text;if(cls)element.className=cls;return element;};
+    let loading=false,signature=null;
+    const badge=(text,cls)=>node('span',text,'badge '+cls);
+    const statusClass=status=>status==='Available'?'status-ok':status==='Blocked'?'status-sos':status==='In Service'?'status-transit':'status-archived';
+    window.staffFleetFilter=()=>{
+        const filter=view.querySelector('.tab-btn-pill.active')?.dataset.filter||'all',query=document.getElementById('search-fleet-dir').value.toLowerCase().trim();
+        let visible=0;
+        body.querySelectorAll('.main-row').forEach(row=>{
+            const details=row.nextElementSibling,match=(filter==='all'||row.dataset.type===filter||row.dataset.status===filter)&&(row.textContent+details.textContent).toLowerCase().includes(query);
+            row.hidden=!match;row.style.display=match?'':'none';if(!match)details.classList.remove('active');if(match)visible++;
+        });
+        const empty=body.querySelector('[data-fleet-empty]');if(empty)empty.hidden=visible>0;
+    };
+    function render(data){
+        const opened=body.querySelector('.details-row.active')?.id,fragment=document.createDocumentFragment();
+        for(const entry of data.rows){
+            const row=node('tr',null,'main-row'+(entry.status==='Blocked'?' row-sos':'')),details=node('tr',null,'details-row');
+            row.dataset.type=entry.business_model;row.dataset.status=entry.status;details.id='live-fleet-'+entry.key;
+            if(details.id===opened)details.classList.add('active');
+            const toggle=node('button','▾');toggle.type='button';toggle.setAttribute('aria-label','View '+entry.name);toggle.setAttribute('aria-controls',details.id);toggle.setAttribute('aria-expanded',String(details.id===opened));
+            const first=node('td');first.append(toggle);const name=node('td');name.append(node('strong',entry.name),node('span',entry.code,'client-id'));
+            const model=node('td');model.append(badge(entry.business_model,entry.business_model==='Fleet Company'?'type-company':entry.business_model==='Affiliate'?'type-affiliate':'type-independent'));
+            const count=node('td',entry.vehicles.length+' Vehicle(s) Registered'+(entry.business_model==='Affiliate'?' · Company fleet':''));const status=node('td');status.append(badge(entry.status,statusClass(entry.status)));row.append(first,name,model,count,status);
+            row.addEventListener('click',()=>{toggleDetails(details.id);body.querySelectorAll('.main-row button').forEach(button=>button.setAttribute('aria-expanded',String(document.getElementById(button.getAttribute('aria-controls')).classList.contains('active'))));});
+            const cell=node('td');cell.colSpan=5;const panel=node('div',null,'details-content staff-fleet-details');
+            for(const [label,value] of [['Email',entry.email],['Phone',entry.phone],['Address',entry.address],['Company',entry.company_name],['Approved couriers',entry.courier_count]])if(value!=null&&value!==''){const line=node('p');line.append(node('strong',label+': '),document.createTextNode(String(value)));panel.append(line);}
+            panel.append(node('h4','Registered vehicles'));
+            if(!entry.vehicles.length)panel.append(node('p','No registered vehicles.'));
+            for(const vehicle of entry.vehicles){
+                const item=node('div',null,'vehicle-row'),info=node('div');info.append(node('strong',[vehicle.brand,vehicle.model].filter(Boolean).join(' ')||vehicle.type_name));
+                info.append(node('p',vehicle.license_plate+' · VEH-'+vehicle.vehicle_id+' · '+vehicle.max_weight_kg+' kg / '+vehicle.max_vol_m3+' m³'));
+                info.append(node('p','Approval: '+vehicle.approval_status+' · Operational status: '+vehicle.operational_status));
+                for(const [label,path] of [['Registration',vehicle.registration_doc],['Insurance',vehicle.insurance_expiry_doc],['Inspection',vehicle.inspection_expiry_doc]]){
+                    if(typeof path!=='string'||!/^backend\/(?:api\/vehicle_document\.php\?|uploads\/)/.test(path))continue;
+                    const link=node('a',label+' document');link.href=path;link.target='_blank';link.rel='noopener';link.style.marginRight='16px';info.append(link);
+                }
+                item.append(info);panel.append(item);
+            }
+            cell.append(panel);details.append(cell);fragment.append(row,details);
+        }
+        const empty=node('tr');empty.dataset.fleetEmpty='';const cell=node('td','No matching approved companies or couriers.');cell.colSpan=5;empty.append(cell);fragment.append(empty);body.replaceChildren(fragment);
+        for(const element of view.querySelectorAll('[data-fleet-count]'))element.textContent=data.counts[element.dataset.fleetCount]??0;
+        window.staffFleetFilter();
+    }
+    async function load(){
+        if(loading)return;loading=true;
+        try{const response=await fetch('backend/api/fleet.php',{cache:'no-store'}),data=await response.json();if(!response.ok||!data.ok)throw Error(data.error||'Could not load fleet data.');const next=JSON.stringify([data.rows,data.counts]);if(signature!==next){render(data);signature=next;}feedback.textContent='Updated '+new Date().toLocaleTimeString('en-GB')+' · Automatically refreshed every 5 seconds.';}
+        catch(error){feedback.textContent=error.message+' Displayed data may be out of date.';}
+        finally{loading=false;}
+    }
+    load();setInterval(()=>{if(!document.hidden)load();},5000);
+    window.addEventListener('focus',load);document.addEventListener('visibilitychange',()=>{if(!document.hidden)load();});
 })();

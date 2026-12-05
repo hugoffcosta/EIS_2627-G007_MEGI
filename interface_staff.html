@@ -589,23 +589,23 @@
             <div class="kpi-grid">
                 <div class="kpi-card">
                     <div class="kpi-title">Total Registered Vehicles</div>
-                    <div class="kpi-value text-blue">6</div>
+                    <div class="kpi-value text-blue" data-fleet-count="vehicles">—</div>
                 </div>
                 <div class="kpi-card">
                     <div class="kpi-title">Total Registered Couriers</div>
-                    <div class="kpi-value text-blue">4</div>
+                    <div class="kpi-value text-blue" data-fleet-count="couriers">—</div>
                 </div>
                 <div class="kpi-card">
                     <div class="kpi-title">Currently Couriers In Service</div>
-                    <div class="kpi-value text-orange">2</div>
+                    <div class="kpi-value text-orange" data-fleet-count="in_service">—</div>
                 </div>
                 <div class="kpi-card">
                     <div class="kpi-title">Currently Couriers Available</div>
-                    <div class="kpi-value text-green">1</div>
+                    <div class="kpi-value text-green" data-fleet-count="available">—</div>
                 </div>
                 <div class="kpi-card" style="border-left: 4px solid #ef4444;">
                     <div class="kpi-title">Action Required</div>
-                    <div class="kpi-value text-red">1 <span class="kpi-subtitle">SOS / Blocked</span></div>
+                    <div class="kpi-value text-red" data-fleet-count="blocked">—</div>
                 </div>
             </div>
 
@@ -617,7 +617,8 @@
                     <button class="tab-btn-pill" data-filter="Independent" onclick="filterTableFleet(this, 'Independent')">Independent Couriers</button>
                     <button class="tab-btn-pill" data-filter="Blocked" style="color: #dc2626; border-color: #fca5a5; background-color: #fef2f2;" onclick="filterTableFleet(this, 'Blocked')">Blocked</button>
                 </div>
-                <input type="text" id="search-fleet-dir" class="search-bar no-margin" placeholder="Search company, courier or vehicle..." onkeyup="filterTable('search-fleet-dir', 'tbody-fleet-dir')">
+                <p id="staff-fleet-feedback" role="status" aria-live="polite"></p>
+                <input type="text" id="search-fleet-dir" class="search-bar no-margin" placeholder="Search company, courier or vehicle..." oninput="window.staffFleetFilter?.()">
             </div>
             
             <div class="table-container">
@@ -632,302 +633,7 @@
                         </tr>
                     </thead>
                     <tbody id="tbody-fleet-dir">
-                        
-                        <!-- B2B COMPANY -->
-                        <tr class="main-row" data-type="Fleet Company" data-status="Available" onclick="toggleDetails('details-fleet-company')">
-                            <td class="icon-expand">▼</td>
-                            <td><strong>Logística Norte Lda.</strong><span class="client-id">CMP-TRL-2026</span></td>
-                            <td><span class="badge type-company">Fleet Company</span></td>
-                            <td>3 Vehicles Registered</td>
-                            <td><span class="badge status-ok">Available</span></td>
-                        </tr>
-                        <tr class="details-row" id="details-fleet-company">
-                            <td colspan="5" style="padding: 0;">
-                                <div class="details-content">
-                                    <div class="details-column" style="flex: 1.2; display: flex; flex-direction: column;">
-                                        <div>
-                                            <h4>Company Information</h4>
-                                            <p><strong>NIF:</strong> 509888777</p>
-                                            <p><strong>Responsible Manager:</strong> Mário Costa</p>
-                                            <p><strong>Corporate Email:</strong> fleet@logisticanorte.pt</p>
-                                            <p><strong>Phone:</strong> +351 223 999 888</p>
-                                            <p><strong>Headquarters:</strong> Via Norte, Warehouse B, Maia</p>
-                                            <p><strong>IBAN:</strong> PT50 0000 0000 1234 5678 9012 3</p>
-                                        </div>
-                                        <div style="margin-top: auto; padding-top: 20px;">
-                                            <button class="btn btn-message" onclick="alert('Opening secure chat with Company Manager.')">Message Company Manager</button>
-                                        </div>
-                                    </div>
-                                    <div class="details-column" style="flex: 2.5; display: flex; flex-direction: column;">
-                                        <div>
-                                            <div class="vehicle-row-header">
-                                                <div style="flex: 2;"><h4>Fleet & Validation Documentation</h4></div>
-                                                <div style="flex: 1;"><h4>Status</h4></div>
-                                            </div>
-                                            <div class="vehicle-row">
-                                                <div style="flex: 2;">
-                                                    <strong style="font-size: 13px;">1x Volvo FH16 (2022) - 18000 kg / 45 m3</strong>
-                                                    <p style="margin: 4px 0 0 0; font-size: 12px; color: #475569;">Plate: AA-11-BB <span class="client-id" style="display: inline-block; margin-left: 10px;">VEH-VAL-88201</span></p>
-                                                </div>
-                                                <div style="flex: 1; display: flex; align-items: center;">
-                                                    <span class="badge status-ok">Available</span>
-                                                </div>
-                                            </div>
-                                            <div class="vehicle-row">
-                                                <div style="flex: 2;">
-                                                    <strong style="font-size: 13px;">1x Renault Master (2023) - 1500 kg / 12 m3</strong>
-                                                    <p style="margin: 4px 0 0 0; font-size: 12px; color: #475569;">Plate: CC-22-DD <span class="client-id" style="display: inline-block; margin-left: 10px;">VEH-VAL-99212</span></p>
-                                                </div>
-                                                <div style="flex: 1; display: flex; align-items: center; flex-wrap: wrap; gap: 8px;">
-                                                    <span class="badge status-transit">In Service</span>
-                                                    <span class="client-id" style="display: inline-block;">AFCOU-2026-7Y8U3G6D</span>
-                                                </div>
-                                            </div>
-                                            <div class="vehicle-row">
-                                                <div style="flex: 2;">
-                                                    <strong style="font-size: 13px;">1x Renault Master (2023) - 1500 kg / 12 m3</strong>
-                                                    <p style="margin: 4px 0 0 0; font-size: 12px; color: #475569;">Plate: EE-33-FF <span class="client-id" style="display: inline-block; margin-left: 10px;">VEH-VAL-99213</span></p>
-                                                </div>
-                                                <div style="flex: 1; display: flex; align-items: center;">
-                                                    <span class="badge status-ok">Available</span>
-                                                </div>
-                                            </div>
-                                        </div>
-                                        <div style="margin-top: auto; padding-top: 20px;">
-                                            <button class="btn btn-view" style="width: auto; padding-left: 20px; padding-right: 20px;" onclick="alert('Opening documents ZIP.')">View Vehicle Documents</button>
-                                        </div>
-                                    </div>
-                                </div>
-                            </td>
-                        </tr>
-
-                        <!-- AFFILIATE COURIER -->
-                        <tr class="main-row" data-type="Affiliate" data-status="In Service" onclick="toggleDetails('details-fleet-ana')">
-                            <td class="icon-expand">▼</td>
-                            <td><strong>Ana Pires</strong><span class="client-id">AFCOU-2026-7Y8U3G6D</span></td>
-                            <td><span class="badge type-affiliate">Affiliate</span></td>
-                            <td>Uses Company Fleet</td>
-                            <td><span class="badge status-transit">In Service</span></td>
-                        </tr>
-                        <tr class="details-row" id="details-fleet-ana">
-                            <td colspan="5" style="padding: 0;">
-                                <div class="details-content">
-                                    <div class="details-column" style="flex: 1.2; display: flex; flex-direction: column;">
-                                        <div>
-                                            <h4>Courier Information</h4>
-                                            <p><strong>NIF:</strong> 255555666</p>
-                                            <p><strong>Email:</strong> ana.pires@email.com</p>
-                                            <p><strong>Mobile:</strong> +351 933 111 222</p>
-                                            <p><strong>Address:</strong> Praceta das Flores, 12, 3rd Left, 4000-000 Porto</p>
-                                            <p><strong>IBAN:</strong> PT50 1234 5678 9012 3456 7890 1</p>
-                                            <p><strong>Work Preference (This Month):</strong> <span class="pref-standard">Standard Regime</span></p>
-                                        </div>
-                                        <div style="margin-top: auto; padding-top: 20px;">
-                                            <button class="btn btn-message" onclick="alert('Opening internal chat.')">Message Courier</button>
-                                        </div>
-                                    </div>
-                                    <div class="details-column" style="flex: 2.5; display: flex; gap: 20px;">
-                                        <div style="flex: 2;">
-                                            <h4>Affiliation & Validation Documentation</h4>
-                                            <p style="font-size: 12px; color: #047857; font-weight: 500; margin-bottom: 6px;">Works for <strong>Logística Norte Lda.</strong></p>
-                                            <p style="font-size: 12px; color: #64748b; margin-bottom: 15px;"><strong>Company Affiliation Code:</strong> CMP-TRL-2026</p>
-                                            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                                                <button class="btn btn-view" style="width: auto;" onclick="alert('Opening CitizenCard_Ana.pdf')">Citizen Card</button>
-                                                <button class="btn btn-view" style="width: auto;" onclick="alert('Opening CriminalRecord_Ana.pdf')">Criminal Record</button>
-                                                <button class="btn btn-view" style="width: auto;" onclick="alert('Opening B2B_Affiliation_Proof.pdf')">B2B Affiliation Proof</button>
-                                            </div>
-                                        </div>
-                                        <div style="flex: 1;">
-                                            <h4>Status</h4>
-                                            <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 8px;">
-                                                <span class="badge status-transit">In Service</span>
-                                                <span class="client-id" style="display: inline-block;">VEH-VAL-99212</span>
-                                                <span class="client-id" style="display: inline-block;">#ORD-7392</span>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-                            </td>
-                        </tr>
-
-                        <!-- INDEPENDENT COURIER (AVAILABLE) -->
-                        <tr class="main-row" data-type="Independent" data-status="Available" onclick="toggleDetails('details-fleet-carlos')">
-                            <td class="icon-expand">▼</td>
-                            <td><strong>Carlos Mendes</strong><span class="client-id">INDCOU-2026-7E9V6F5D</span></td>
-                            <td><span class="badge type-independent">Independent</span></td>
-                            <td>1 Vehicle Registered</td>
-                            <td><span class="badge status-ok">Available</span></td>
-                        </tr>
-                        <tr class="details-row" id="details-fleet-carlos">
-                            <td colspan="5" style="padding: 0;">
-                                <div class="details-content">
-                                    <div class="details-column" style="flex: 1.2; display: flex; flex-direction: column;">
-                                        <div>
-                                            <h4>Courier Information</h4>
-                                            <p><strong>NIF:</strong> 211222333</p>
-                                            <p><strong>Email:</strong> carlos.mendes@email.com</p>
-                                            <p><strong>Mobile:</strong> +351 911 222 333</p>
-                                            <p><strong>Address:</strong> Rua da Boavista, 500, 4100-111 Porto</p>
-                                            <p><strong>IBAN:</strong> PT50 9876 5432 1098 7654 3210 9</p>
-                                            <p><strong>Work Preference (This Month):</strong> <span class="pref-express">Express Regime</span></p>
-                                        </div>
-                                        <div style="margin-top: auto; padding-top: 20px;">
-                                            <button class="btn btn-message" onclick="alert('Opening internal chat.')">Message Courier</button>
-                                        </div>
-                                    </div>
-                                    <div class="details-column" style="flex: 2.5; display: flex; flex-direction: column;">
-                                        <div>
-                                            <div style="margin-bottom: 25px;">
-                                                <h4>Validation Documentation</h4>
-                                                <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                                                    <button class="btn btn-view" style="width: auto;" onclick="alert('Opening CitizenCard_Carlos.pdf')">Citizen Card</button>
-                                                    <button class="btn btn-view" style="width: auto;" onclick="alert('Opening CriminalRecord_Carlos.pdf')">Criminal Record</button>
-                                                    <button class="btn btn-view" style="width: auto;" onclick="alert('Opening DriversLicense_Carlos.pdf')">Driver's License</button>
-                                                </div>
-                                            </div>
-                                            <div class="vehicle-row-header">
-                                                <div style="flex: 2;"><h4>Vehicle(s) & Validation Documentation</h4></div>
-                                                <div style="flex: 1;"><h4>Status</h4></div>
-                                            </div>
-                                            <div class="vehicle-row">
-                                                <div style="flex: 2;">
-                                                    <strong style="font-size: 13px;">1x Honda PCX (2020) - 15 kg / 0.1 m3</strong>
-                                                    <p style="margin: 4px 0 0 0; font-size: 12px; color: #475569;">Plate: 77-XX-99 <span class="client-id" style="display: inline-block; margin-left: 10px;">VEH-VAL-44023</span></p>
-                                                </div>
-                                                <div style="flex: 1; display: flex; align-items: center; flex-wrap: wrap; gap: 8px;">
-                                                    <span class="badge status-ok">Available</span>
-                                                    <span class="client-id" style="display: inline-block;">VEH-VAL-44023</span>
-                                                </div>
-                                            </div>
-                                        </div>
-                                        <div style="margin-top: auto; padding-top: 20px;">
-                                            <button class="btn btn-view" style="width: auto; padding-left: 20px; padding-right: 20px;" onclick="alert('Opening vehicle documents ZIP.')">View Vehicle Documents</button>
-                                        </div>
-                                    </div>
-                                </div>
-                            </td>
-                        </tr>
-
-                        <!-- INDEPENDENT COURIER (IN SERVICE) -->
-                        <tr class="main-row" data-type="Independent" data-status="In Service" onclick="toggleDetails('details-fleet-tiago')">
-                            <td class="icon-expand">▼</td>
-                            <td><strong>Tiago Santos</strong><span class="client-id">INDCOU-2026-9M2N4B1V</span></td>
-                            <td><span class="badge type-independent">Independent</span></td>
-                            <td>1 Vehicle Registered</td>
-                            <td><span class="badge status-transit">In Service</span></td>
-                        </tr>
-                        <tr class="details-row" id="details-fleet-tiago">
-                            <td colspan="5" style="padding: 0;">
-                                <div class="details-content">
-                                    <div class="details-column" style="flex: 1.2; display: flex; flex-direction: column;">
-                                        <div>
-                                            <h4>Courier Information</h4>
-                                            <p><strong>NIF:</strong> 277888999</p>
-                                            <p><strong>Email:</strong> tiago.santos@email.com</p>
-                                            <p><strong>Mobile:</strong> +351 922 111 000</p>
-                                            <p><strong>Address:</strong> Rua de São João, 200, 4400-123 Gaia</p>
-                                            <p><strong>IBAN:</strong> PT50 1111 2222 3333 4444 5555 6</p>
-                                            <p><strong>Work Preference (This Month):</strong> <span class="pref-standard">Standard Regime</span></p>
-                                        </div>
-                                        <div style="margin-top: auto; padding-top: 20px;">
-                                            <button class="btn btn-message" onclick="alert('Opening internal chat.')">Message Courier</button>
-                                        </div>
-                                    </div>
-                                    <div class="details-column" style="flex: 2.5; display: flex; flex-direction: column;">
-                                        <div>
-                                            <div style="margin-bottom: 25px;">
-                                                <h4>Validation Documentation</h4>
-                                                <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                                                    <button class="btn btn-view" style="width: auto;" onclick="alert('Opening CitizenCard_Tiago.pdf')">Citizen Card</button>
-                                                    <button class="btn btn-view" style="width: auto;" onclick="alert('Opening CriminalRecord_Tiago.pdf')">Criminal Record</button>
-                                                    <button class="btn btn-view" style="width: auto;" onclick="alert('Opening DriversLicense_Tiago.pdf')">Driver's License (Heavy)</button>
-                                                </div>
-                                            </div>
-                                            <div class="vehicle-row-header">
-                                                <div style="flex: 2;"><h4>Vehicle(s) & Validation Documentation</h4></div>
-                                                <div style="flex: 1;"><h4>Status</h4></div>
-                                            </div>
-                                            <div class="vehicle-row">
-                                                <div style="flex: 2;">
-                                                    <strong style="font-size: 13px;">1x Volvo FH16 (2022) - 24000 kg / 60 m3</strong>
-                                                    <p style="margin: 4px 0 0 0; font-size: 12px; color: #475569;">Plate: 99-CC-88 <span class="client-id" style="display: inline-block; margin-left: 10px;">VEH-VAL-88331</span></p>
-                                                </div>
-                                                <div style="flex: 1; display: flex; align-items: center; flex-wrap: wrap; gap: 8px;">
-                                                    <span class="badge status-transit">In Service</span>
-                                                    <span class="client-id" style="display: inline-block;">VEH-VAL-88331</span>
-                                                    <span class="client-id" style="display: inline-block;">#ORD-7395</span>
-                                                </div>
-                                            </div>
-                                        </div>
-                                        <div style="margin-top: auto; padding-top: 20px;">
-                                            <button class="btn btn-view" style="width: auto; padding-left: 20px; padding-right: 20px;" onclick="alert('Opening vehicle documents ZIP.')">View Vehicle Documents</button>
-                                        </div>
-                                    </div>
-                                </div>
-                            </td>
-                        </tr>
-
-                        <!-- INDEPENDENT COURIER (SOS) -->
-                        <tr class="main-row row-sos" data-type="Independent" data-status="Blocked" onclick="toggleDetails('details-fleet-filipe')">
-                            <td class="icon-expand">▼</td>
-                            <td><strong>Filipe Gomes</strong><span class="client-id">INDCOU-2026-3A1B9C4D</span></td>
-                            <td><span class="badge type-independent">Independent</span></td>
-                            <td>1 Vehicle Registered</td>
-                            <td><span class="badge status-sos">Blocked</span></td>
-                        </tr>
-                        <tr class="details-row" id="details-fleet-filipe">
-                            <td colspan="5" style="padding: 0;">
-                                <div class="details-content sos-content">
-                                    <div class="details-column" style="flex: 1.2; display: flex; flex-direction: column;">
-                                        <div>
-                                            <h4>Courier Information</h4>
-                                            <p><strong>NIF:</strong> 266777888</p>
-                                            <p><strong>Email:</strong> filipe.gomes@email.com</p>
-                                            <p><strong>Mobile:</strong> +351 919 888 777</p>
-                                            <p><strong>Address:</strong> Avenida dos Aliados, 10, 4000-001 Porto</p>
-                                            <p><strong>IBAN:</strong> PT50 5555 6666 7777 8888 9999 0</p>
-                                            <p><strong>Work Preference (This Month):</strong> <span class="pref-standard">Standard Regime</span></p>
-                                        </div>
-                                        <div style="margin-top: auto; padding-top: 20px;">
-                                            <button class="btn btn-message" onclick="alert('Opening internal chat.')">Message Courier</button>
-                                        </div>
-                                    </div>
-                                    <div class="details-column" style="flex: 2.5; display: flex; flex-direction: column;">
-                                        <div>
-                                            <div style="margin-bottom: 25px;">
-                                                <h4>Validation Documentation</h4>
-                                                <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                                                    <button class="btn btn-view" style="width: auto;" onclick="alert('Opening CitizenCard_Filipe.pdf')">Citizen Card</button>
-                                                    <button class="btn btn-view" style="width: auto;" onclick="alert('Opening CriminalRecord_Filipe.pdf')">Criminal Record</button>
-                                                    <button class="btn btn-view" style="width: auto;" onclick="alert('Opening DriversLicense_Filipe.pdf')">Driver's License</button>
-                                                </div>
-                                            </div>
-                                            <div class="vehicle-row-header">
-                                                <div style="flex: 2;"><h4>Vehicle(s) & Validation Documentation</h4></div>
-                                                <div style="flex: 1;"><h4>Status</h4></div>
-                                            </div>
-                                            <div class="vehicle-row">
-                                                <div style="flex: 2;">
-                                                    <strong style="font-size: 13px;">1x Renault Kangoo (2019) - 600 kg / 3 m3</strong>
-                                                    <p style="margin: 4px 0 0 0; font-size: 12px; color: #475569;">Plate: 12-AB-34 <span class="client-id" style="display: inline-block; margin-left: 10px;">VEH-VAL-10293</span></p>
-                                                </div>
-                                                <div style="flex: 1;">
-                                                    <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 8px;">
-                                                        <span class="badge status-sos">Blocked</span>
-                                                        <span class="client-id" style="display: inline-block;">VEH-VAL-10293</span>
-                                                        <span class="client-id" style="display: inline-block;">#ORD-8001</span>
-                                                        <p style="color: #b91c1c; font-weight: 600; font-size: 12px; margin-top: 8px; width: 100%;">Reason: SOS / Breakdown reported on VCI. Awaiting tow truck.</p>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        </div>
-                                        <div style="margin-top: auto; padding-top: 20px;">
-                                            <button class="btn btn-view" style="width: auto; padding-left: 20px; padding-right: 20px;" onclick="alert('Opening vehicle documents ZIP.')">View Vehicle Documents</button>
-                                        </div>
-                                    </div>
-                                </div>
-                            </td>
-                        </tr>
+                        <tr><td colspan="5">Loading fleet from database…</td></tr>
                     </tbody>
                 </table>
             </div>

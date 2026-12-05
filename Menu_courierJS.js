@@ -557,13 +557,8 @@ document.addEventListener('click', async event => {
     };
     function serviceBadge(order) {return el('span',`service-badge service-${serviceType(order)}`,serviceName(order));}
     function timingText(order) {return `${'Scheduled pickup'}: ${dateTime(order.pickupAt)} | ${serviceType(order)==='express'?'Deliver by':'Deliver no earlier than'}: ${dateTime(order.expectedDeliveryAt)}`;}
-    // Keep choices across logout/login in this tab; closing it ends the frontend session.
+    // Work preference and availability are restored from SQL; the browser copy is only a cache.
     const courierSessionKey=`cms.courier.${courierUser.courier_id}.session.v1`;
-    let savedCourierSession={};
-    try {
-        const saved=JSON.parse(sessionStorage.getItem(courierSessionKey)||'{}');
-        if(saved&&typeof saved==='object'&&!Array.isArray(saved))savedCourierSession=saved;
-    } catch {}
     let workPreference=null, preferenceReady=false, preferenceLoading=false;
     let preferencePeriod=null;
     const currentPeriod=()=>new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Lisbon',year:'numeric',month:'2-digit'}).format(new Date());
@@ -573,8 +568,10 @@ document.addEventListener('click', async event => {
             const response=await fetch('backend/api/work_preference.php',{cache:'no-store'}),data=await response.json();
             if(!response.ok||!data.ok)throw Error(data.error||'Could not load work preference.');
             workPreference=data.preference?.regime_type||null;preferenceReady=true;preferencePeriod=currentPeriod();
-            available.checked=!!workPreference&&(pendingAvailability||savedCourierSession.available===true);
-            if(workPreference)pendingAvailability=false;
+            const availabilityResponse=await fetch('backend/api/fleet.php?action=availability',{cache:'no-store'}),availabilityData=await availabilityResponse.json();
+            if(!availabilityResponse.ok||!availabilityData.ok)throw Error(availabilityData.error||'Could not load availability.');
+            available.checked=!!workPreference&&availabilityData.available;
+            if(workPreference&&pendingAvailability){pendingAvailability=false;await goAvailable();}
             saveCourierSession();
             if(workPreference&&workModeDialog.open)workModeDialog.close();
             render();maybePromptWorkMode();notifyNewOffers();
@@ -763,9 +760,12 @@ document.addEventListener('click', async event => {
             sessionStorage.setItem(courierSessionKey,JSON.stringify({mode:workPreference,available:isAvailable()}));
         } catch {}
     }
-    function goAvailable() {
+    async function goAvailable() {
         if(!currentWorkMode()){available.checked=false;pendingAvailability=true;render();openWorkMode();return;}
-        available.checked=true;saveCourierSession();render();notifyNewOffers();
+        available.checked=false;available.disabled=true;
+        try{await persistAvailability(true);available.checked=true;saveCourierSession();render();notifyNewOffers();}
+        catch(error){feedback.textContent=error.message;available.checked=false;render();}
+        finally{available.disabled=false;}
     }
     function renderVehicleChoices() {
         const s=state(),vehicles=fleetVehicles(),fragment=document.createDocumentFragment();
@@ -858,13 +858,20 @@ document.addEventListener('click', async event => {
         } catch {$('order-reject-feedback').textContent='Could not reject this order. Please try again.';}
         finally {orderRejecting=false;if(rejectDialog.open)$('order-reject-confirm').disabled=false;}
     });
-    function goOffline() {
+    async function persistAvailability(value) {
+        const response=await fetch('backend/api/fleet.php?action=availability',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({available:value})}),data=await response.json();
+        if(!response.ok||!data.ok)throw Error(data.error||'Could not save availability.');
+    }
+    async function goOffline() {
         available.checked=false;activeVehicleId=null;vehicleSelection=null;
         saveCourierSession();
         if(vehicleDialog.open)vehicleDialog.close();
         if(acceptDialog.open)acceptDialog.close();
         if(rejectDialog.open)rejectDialog.close();
-        render();
+        render();available.disabled=true;
+        try{await persistAvailability(false);}
+        catch(error){available.checked=!!currentWorkMode();saveCourierSession();render();feedback.textContent=error.message;}
+        finally{available.disabled=false;}
     }
 
     const podRecords = new Map();
@@ -1690,9 +1697,6 @@ document.addEventListener('click', async event => {
     }
     restoreOrderSession();
     available.checked=false;
-    if(currentWorkMode()&&savedCourierSession.available===true) {
-        available.checked=true;
-    }
     saveCourierSession();
     available.addEventListener('change',()=>{if(available.checked)goAvailable();else goOffline();});
     const notifiedOfferKeys=new Set();

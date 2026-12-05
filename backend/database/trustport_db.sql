@@ -172,20 +172,13 @@ CREATE TABLE vehicle_document (
     vehicle_id INT NOT NULL,
     document_kind ENUM('registration','inspection','insurance') NOT NULL,
     file_name VARCHAR(255) NOT NULL,
-    mime_type VARCHAR(80) NOT NULL,
-    byte_size INT UNSIGNED NOT NULL,
+    mime_type VARCHAR(100) NOT NULL,
+    file_size INT UNSIGNED NOT NULL,
+    content LONGBLOB NOT NULL,
     sha256 CHAR(64) NOT NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE KEY vehicle_document_kind (vehicle_id, document_kind),
     FOREIGN KEY (vehicle_id) REFERENCES vehicle(vehicle_id) ON DELETE CASCADE
-) ENGINE=InnoDB;
-
-CREATE TABLE vehicle_document_chunk (
-    document_id INT NOT NULL,
-    chunk_index INT UNSIGNED NOT NULL,
-    content MEDIUMBLOB NOT NULL,
-    PRIMARY KEY (document_id, chunk_index),
-    FOREIGN KEY (document_id) REFERENCES vehicle_document(document_id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
 CREATE TABLE courier_vehicle (
@@ -551,3 +544,51 @@ INSERT INTO pricing_settings (admin_id, fee_base, rate_km, rate_kg, express_mult
 INSERT INTO dispatch_offer (order_id, courier_id, distance_km, offered_at, expires_at, response, responded_at) VALUES
 (2, 1, 0.80, '2026-11-18 10:31:00', '2026-11-18 10:32:00', 'declined', '2026-11-18 10:31:25'),
 (2, 2, 1.30, '2026-11-18 10:32:00', '2026-11-18 10:33:00', 'accepted', '2026-11-18 10:32:40');
+
+-- ---------------------------------------------------------------------
+-- MIGRACAO OPCIONAL: documentos antigos em chunks para um unico LONGBLOB.
+-- Numa instalacao nova esta seccao nao altera dados nem configuracao.
+-- Para uma base existente, executar APENAS esta seccao na base pretendida;
+-- o script completo acima recria a base de dados e os dados de exemplo.
+-- Configurar mysqld max_allowed_packet=16M para persistir apos reiniciar.
+-- ---------------------------------------------------------------------
+DELIMITER //
+CREATE PROCEDURE migrate_vehicle_documents_to_blob()
+BEGIN
+    IF EXISTS (SELECT 1 FROM information_schema.tables
+               WHERE table_schema = DATABASE() AND table_name = 'vehicle_document_chunk') THEN
+        SET GLOBAL max_allowed_packet = 16777216;
+        SET SESSION group_concat_max_len = 16777216;
+
+        IF EXISTS (SELECT 1 FROM information_schema.columns
+                   WHERE table_schema = DATABASE() AND table_name = 'vehicle_document'
+                     AND column_name = 'byte_size') THEN
+            ALTER TABLE vehicle_document CHANGE byte_size file_size INT UNSIGNED NOT NULL;
+        END IF;
+        ALTER TABLE vehicle_document MODIFY mime_type VARCHAR(100) NOT NULL;
+        IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                       WHERE table_schema = DATABASE() AND table_name = 'vehicle_document'
+                         AND column_name = 'content') THEN
+            ALTER TABLE vehicle_document ADD content LONGBLOB NULL;
+        END IF;
+
+        UPDATE vehicle_document d
+        JOIN (
+            SELECT document_id, GROUP_CONCAT(content ORDER BY chunk_index SEPARATOR '') AS full_content
+            FROM vehicle_document_chunk GROUP BY document_id
+        ) old_document ON old_document.document_id = d.document_id
+        SET d.content = old_document.full_content;
+
+        IF EXISTS (SELECT 1 FROM vehicle_document
+                   WHERE content IS NULL OR OCTET_LENGTH(content) <> file_size
+                      OR SHA2(content, 256) <> sha256) THEN
+            SIGNAL SQLSTATE '45000'
+                SET MESSAGE_TEXT = 'Document migration failed integrity validation; original chunks retained.';
+        END IF;
+        ALTER TABLE vehicle_document MODIFY content LONGBLOB NOT NULL;
+        DROP TABLE vehicle_document_chunk;
+    END IF;
+END//
+DELIMITER ;
+CALL migrate_vehicle_documents_to_blob();
+DROP PROCEDURE migrate_vehicle_documents_to_blob;

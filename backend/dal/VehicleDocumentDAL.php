@@ -1,19 +1,15 @@
 <?php
 require_once __DIR__ . '/Database.php';
 
-/** Vehicle documents live entirely in SQL; chunks respect XAMPP's small packet limit. */
+/** Each vehicle document is stored as one complete binary value in SQL. */
 class VehicleDocumentDAL
 {
     public function store(int $vehicleId, string $kind, array $file): string
     {
         $db = Database::getConnection();
-        $stmt = $db->prepare('INSERT INTO vehicle_document (vehicle_id, document_kind, file_name, mime_type, byte_size, sha256) VALUES (?, ?, ?, ?, ?, ?)');
-        $stmt->execute([$vehicleId, $kind, $file['name'], $file['mime_type'], strlen($file['content']), hash('sha256', $file['content'])]);
+        $stmt = $db->prepare('INSERT INTO vehicle_document (vehicle_id, document_kind, file_name, mime_type, file_size, sha256, content) VALUES (?, ?, ?, ?, ?, ?, ?)');
+        $stmt->execute([$vehicleId, $kind, $file['name'], $file['mime_type'], strlen($file['content']), hash('sha256', $file['content']), $file['content']]);
         $id = (int) $db->lastInsertId();
-        $stmt = $db->prepare('INSERT INTO vehicle_document_chunk (document_id, chunk_index, content) VALUES (?, ?, ?)');
-        foreach (str_split($file['content'], 256 * 1024) as $index => $chunk) {
-            $stmt->execute([$id, $index, $chunk]);
-        }
         return 'backend/api/vehicle_document.php?id=' . $id;
     }
 
@@ -26,11 +22,8 @@ class VehicleDocumentDAL
 
     public function content(array $document): string
     {
-        $stmt = Database::getConnection()->prepare('SELECT content FROM vehicle_document_chunk WHERE document_id = ? ORDER BY chunk_index');
-        $stmt->execute([(int) $document['document_id']]);
-        $content = '';
-        while ($row = $stmt->fetch()) $content .= $row['content'];
-        if (strlen($content) !== (int) $document['byte_size'] || hash('sha256', $content) !== $document['sha256']) {
+        $content = $document['content'];
+        if (strlen($content) !== (int) $document['file_size'] || hash('sha256', $content) !== $document['sha256']) {
             throw new RuntimeException('The stored document failed its integrity check.');
         }
         return $content;

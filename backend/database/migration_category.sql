@@ -143,26 +143,21 @@ WHERE NOT EXISTS (
 );
 
 -- 11. Documentos dos veiculos: metadados e conteudo binario em SQL.
--- Blocos de 256 KB permitem ficheiros ate 5 MB mesmo com max_allowed_packet de 1 MB.
+-- Conteudo completo num LONGBLOB. Configurar mysqld max_allowed_packet=16M.
+-- Para migrar documentos existentes: executar apenas a seccao
+-- MIGRACAO OPCIONAL no final de trustport_db.sql.
 CREATE TABLE IF NOT EXISTS vehicle_document (
     document_id INT AUTO_INCREMENT PRIMARY KEY,
     vehicle_id INT NOT NULL,
     document_kind ENUM('registration','inspection','insurance') NOT NULL,
     file_name VARCHAR(255) NOT NULL,
-    mime_type VARCHAR(80) NOT NULL,
-    byte_size INT UNSIGNED NOT NULL,
+    mime_type VARCHAR(100) NOT NULL,
+    file_size INT UNSIGNED NOT NULL,
+    content LONGBLOB NOT NULL,
     sha256 CHAR(64) NOT NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE KEY vehicle_document_kind (vehicle_id, document_kind),
     FOREIGN KEY (vehicle_id) REFERENCES vehicle(vehicle_id) ON DELETE CASCADE
-) ENGINE=InnoDB;
-
-CREATE TABLE IF NOT EXISTS vehicle_document_chunk (
-    document_id INT NOT NULL,
-    chunk_index INT UNSIGNED NOT NULL,
-    content MEDIUMBLOB NOT NULL,
-    PRIMARY KEY (document_id, chunk_index),
-    FOREIGN KEY (document_id) REFERENCES vehicle_document(document_id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
 -- 12. Tarifas lineares e comissao configuraveis no painel do Administrador.

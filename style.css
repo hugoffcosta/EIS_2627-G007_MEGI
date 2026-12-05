@@ -288,3 +288,7 @@ tr:last-child > td { border-bottom: 0; }
 .profile-actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 16px; }
 .profile-actions .profile-btn { width: auto; margin-bottom: 0; justify-content: center; }
 @media (max-width: 600px) { .profile-actions { flex-direction: column-reverse; } .profile-actions .profile-btn { width: 100%; } }
+/* Live fleet directory */
+#view-fleet .staff-fleet-details { flex-direction: column; gap: 12px; }
+#staff-fleet-feedback { flex-basis: 100%; color: var(--muted); font-size: 13px; }
+#tbody-fleet-dir .main-row button { border: 0; background: transparent; color: var(--petrol); cursor: pointer; padding: 8px; }

@@ -8,7 +8,7 @@ header('X-Content-Type-Options: nosniff');
 try {
     if (empty($_SESSION['role'])) { http_response_code(401); exit('Not authenticated.'); }
     $documents = new VehicleDocumentDAL();
-    $document = $documents->find((int) ($_GET['id'] ?? 0));
+    $document = $documents->find((int) ($_GET['document_id'] ?? $_GET['id'] ?? 0));
     if (!$document) { http_response_code(404); exit('Document not found.'); }
     $role = $_SESSION['role'];
     $allowed = in_array($role, ['staff', 'admin'], true)
@@ -17,7 +17,8 @@ try {
     if (!$allowed) { http_response_code(403); exit('Access denied.'); }
     $content = $documents->content($document);
     header('Content-Type: ' . $document['mime_type']);
-    header("Content-Disposition: inline; filename*=UTF-8''" . rawurlencode($document['file_name']));
+    $disposition = ($_GET['download'] ?? '') === '1' ? 'attachment' : 'inline';
+    header("Content-Disposition: $disposition; filename*=UTF-8''" . rawurlencode($document['file_name']));
     header('Content-Length: ' . strlen($content));
     echo $content;
 } catch (Throwable $e) {
