@@ -1002,3 +1002,7 @@ html.home-page { font-family: "Segoe UI", Arial, sans-serif; }
   :where(html.home-page) .site-footer .footer-links { display: flex; }
   :where(html.home-page) .footer-bottom { flex-direction: column; align-items: flex-start; margin-top: 32px; }
 }
+
+:where(html.home-page) .dashboard-body-grid.single-panel {
+  grid-template-columns: 1fr !important;
+}
