@@ -20,7 +20,7 @@
   form.addEventListener('submit',async event=>{event.preventDefault();for(let i=0;i<3;i++)if(!validateFields(i)){show(i);feedback.textContent='Please correct the highlighted fields before submitting.';return;}
     if(!$('reg-terms').checked){feedback.textContent='Please confirm the demonstration terms.';$('reg-terms').focus();return;}
     const profile={name:$('reg-name').value.trim(),email:$('reg-email').value.trim(),phone:$('reg-phone').value.trim(),type:$('reg-type').value,address:$('reg-address').value.trim(),postal:$('reg-postal').value.trim(),city:$('reg-city').value.trim(),company:$('reg-company').value.trim(),notifications:$('reg-notify').checked};
-  
+
     submit.disabled = true;
     try {
       const response = await fetch('backend/api/auth.php?action=register', {
@@ -51,7 +51,6 @@
     } finally {
       submit.disabled = false;
     }
-    try { localStorage.setItem('cms.client.profile.v1', JSON.stringify(profile)); sessionStorage.setItem('cms.client.session.v1', JSON.stringify({ email: profile.email, name: profile.name })); } catch (e) {}
     const dlg=$('reg-success');dlg.showModal();
   });
   show(0);

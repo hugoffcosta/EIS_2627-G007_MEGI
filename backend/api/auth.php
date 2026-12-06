@@ -13,6 +13,7 @@ require_once __DIR__ . '/../bll/AuthService.php';
 require_once __DIR__ . '/../bll/RegistrationService.php';
 
 header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: private, no-store');
 
 /** Envia uma resposta JSON com o código HTTP indicado e termina. */
 function respond(int $status, array $body): void
@@ -29,6 +30,9 @@ try {
     $auth = new AuthService();
     if ($method === 'POST' && $action === 'register_vehicle') {
         respond(201, ['ok' => true] + (new RegistrationService())->registerCourierVehicles($_POST, $_FILES));
+    }
+    if ($method === 'POST' && $action === 'register_company_vehicle') {
+        respond(201, ['ok' => true] + (new RegistrationService())->registerCompanyVehicles($_POST, $_FILES));
     }
     // ---- LOGIN ----
     if ($method === 'POST' && $action === 'login') {

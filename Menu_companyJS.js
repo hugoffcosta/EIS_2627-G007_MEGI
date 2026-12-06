@@ -1,3 +1,22 @@
+// Database-backed profile helpers; no personal data is saved in browser storage.
+window.profileRequest=async function(action,data){
+    const response=await fetch('backend/api/profile.php?action='+action,{cache:'no-store',...(data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{})});
+    const result=await response.json();if(!response.ok||!result.ok)throw Error(result.error||'Could not load or save your profile.');return result;
+};
+window.addProfileFields=function(form,fields){
+    const container=form.querySelector('.form-grid')||form;
+    for(const [name,label,type='text'] of fields){
+        if(form.querySelector('[name="'+name+'"]')||form.querySelector('[data-profile-extra="'+name+'"]'))continue;
+        const group=document.createElement('div');group.className='form-group';
+        const caption=document.createElement('label'),input=document.createElement('input');
+        input.id=form.id+'-'+name;input.name=name;input.type=type;input.dataset.profileExtra=name;caption.htmlFor=input.id;caption.textContent=label;
+        if(type==='password')input.autocomplete=name==='current_password'?'current-password':'new-password';
+        group.append(caption,input);container.append(group);
+    }
+};
+window.profileExtraData=form=>Object.fromEntries(Array.from(form.querySelectorAll('[data-profile-extra]')).map(input=>[input.name,input.value]));
+window.fillProfileExtras=function(form,profile){for(const input of form.querySelectorAll('[data-profile-extra]'))input.value=input.type==='password'?'':profile[input.name]||'';};
+
 document.documentElement.style.visibility = 'hidden';
 fetch('backend/api/auth.php?action=me')
   .then(response => response.json())
@@ -30,52 +49,86 @@ document.addEventListener('click', async event => {
     const dateTimeFormat=new Intl.DateTimeFormat('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});
     const esc=value=>String(value??'').replace(/[&<>'"]/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[char]));
 
-    const company={companyName:'Porto Express Logistics',companyId:'COMP-2026-7A4K92QX'};
+    const company={companyName:'',companyId:''};
     document.querySelectorAll('[data-company-name]').forEach(node=>node.textContent=company.companyName);
     document.querySelectorAll('[data-company-id]').forEach(node=>node.textContent=company.companyId);
     document.querySelectorAll('[data-company-initials]').forEach(node=>node.textContent=company.companyName.split(/\s+/).map(word=>word[0]).slice(0,2).join('').toUpperCase());
 
-    const vehicles=[
-        {id:'VEH-001',type:'Van',brand:'Mercedes-Benz',model:'Sprinter',plate:'AA-12-BB',year:2024,color:'White',fuel:'Diesel',status:'in_use',courierId:'CR-00284',orderId:'ORD-CM-2601',approval:'approved',docs:[['Registration certificate',120],['Inspection certificate',190],['Insurance certificate',12]]},
-        {id:'VEH-002',type:'Van',brand:'Renault',model:'Kangoo',plate:'34-CD-56',year:2023,color:'Silver',fuel:'Diesel',status:'parked',courierId:null,orderId:null,approval:'approved',docs:[['Registration certificate',280],['Inspection certificate',75],['Insurance certificate',160]]},
-        {id:'VEH-003',type:'Van',brand:'Ford',model:'Transit',plate:'78-EF-90',year:2022,color:'Blue',fuel:'Diesel',status:'in_use',courierId:'CR-00319',orderId:'ORD-CM-2602',approval:'approved',docs:[['Registration certificate',330],['Inspection certificate',28],['Insurance certificate',220]]},
-        {id:'VEH-004',type:'Van',brand:'Toyota',model:'Proace',plate:'GH-12-IJ',year:2021,color:'White',fuel:'Diesel',status:'parked',courierId:null,orderId:null,approval:'approved',docs:[['Registration certificate',145],['Inspection certificate',92],['Insurance certificate',-7]]},
-        {id:'VEH-005',type:'Van',brand:'Peugeot',model:'e-Partner',plate:'KL-34-MN',year:2026,color:'Green',fuel:'Electric',status:'pending',courierId:null,orderId:null,approval:'pending',docs:[['Registration certificate',null],['Inspection certificate',null],['Insurance certificate',null]]},
-        {id:'VEH-006',type:'Motorcycle',brand:'Honda',model:'PCX',plate:'OP-56-QR',year:2024,color:'Black',fuel:'Gasoline',status:'in_use',courierId:'CR-00407',orderId:'ORD-CM-2603',approval:'approved',docs:[['Registration certificate',215],['Inspection certificate',null,'Not required'],['Insurance certificate',21]]}
-    ].map(vehicle=>({...vehicle,docs:vehicle.docs.map(([name,days,note])=>({name,expiry:Number.isFinite(days)?isoDate(addDays(now,days)):null,note:note||''}))}));
-    const couriers=[
-        {id:'CR-00284',name:'João Silva',email:'joao.silva@example.com',phone:'912 345 678',status:'on_delivery',mode:'express',vehicleId:'VEH-001',orderId:'ORD-CM-2601',rating:4.9,deliveries:248},
-        {id:'CR-00319',name:'Maria Fernandes',email:'maria.fernandes@example.com',phone:'913 480 221',status:'on_delivery',mode:'standard',vehicleId:'VEH-003',orderId:'ORD-CM-2602',rating:4.8,deliveries:194},
-        {id:'CR-00407',name:'Tiago Costa',email:'tiago.costa@example.com',phone:'916 229 430',status:'on_delivery',mode:'express',vehicleId:'VEH-006',orderId:'ORD-CM-2603',rating:4.7,deliveries:121},
-        {id:'CR-00438',name:'Ana Martins',email:'ana.martins@example.com',phone:'919 885 106',status:'available',mode:'standard',vehicleId:null,orderId:null,rating:4.9,deliveries:87},
-        {id:'CR-00452',name:'Rui Oliveira',email:'rui.oliveira@example.com',phone:'914 113 762',status:'offline',mode:'express',vehicleId:null,orderId:null,rating:4.6,deliveries:74}
-    ];
+    const profileDialog=document.createElement('dialog');profileDialog.className='company-dialog';profileDialog.id='company-profile-editor';
+    const profileForm=document.createElement('form');profileForm.id='company-profile-form';
+    const profileTitle=document.createElement('h2');profileTitle.textContent='Company Profile';
+    const profileGrid=document.createElement('div');profileGrid.className='form-grid';profileForm.append(profileTitle,profileGrid);
+    addProfileFields(profileForm,[['name','Company name'],['manager_name','Company manager'],['email','Email','email'],['phone','Phone'],['nif','NIF'],['address','Address'],['postal_code','Postal code'],['city','City'],['iban','IBAN'],['current_password','Current password','password'],['new_password','New password','password'],['confirm_password','Confirm password','password']]);
+    const profileFeedback=document.createElement('p');profileFeedback.setAttribute('role','status');
+    const actions=document.createElement('div');actions.className='dialog-actions';
+    const cancel=document.createElement('button');cancel.type='button';cancel.className='back-button';cancel.textContent='Close';cancel.addEventListener('click',()=>profileDialog.close());
+    const save=document.createElement('button');save.type='submit';save.className='next-button';save.textContent='Save Changes';actions.append(cancel,save);profileForm.append(profileFeedback,actions);profileDialog.append(profileForm);document.body.append(profileDialog);
+    for(const key of ['name','email','phone','nif','address'])profileForm.elements.namedItem(key).required=true;
+    function applyCompanyProfile(profile){
+        company.companyName=profile.name;company.companyId=profile.code;fillProfileExtras(profileForm,profile);
+        document.querySelectorAll('[data-company-name]').forEach(node=>node.textContent=profile.name);
+        document.querySelectorAll('[data-company-id]').forEach(node=>node.textContent=profile.code);
+        document.querySelectorAll('[data-company-initials]').forEach(node=>node.textContent=profile.name.split(/\s+/).map(word=>word[0]).slice(0,2).join('').toUpperCase());
+    }
+    async function loadCompanyProfile(){try{const data=await profileRequest('me');applyCompanyProfile(data.profile);}catch(error){profileFeedback.textContent=error.message;}}
+    const profileLink=document.createElement('a');profileLink.href='#company-profile';profileLink.textContent='My Profile';
+    profileLink.addEventListener('click',async event=>{event.preventDefault();profileFeedback.textContent='';save.disabled=true;profileDialog.showModal();await loadCompanyProfile();save.disabled=false;});
+    document.querySelector('.account-panel').prepend(profileLink);
+    profileForm.addEventListener('submit',async event=>{event.preventDefault();if(!profileForm.reportValidity())return;save.disabled=true;profileFeedback.textContent='';try{const data=await profileRequest('update',profileExtraData(profileForm));applyCompanyProfile(data.profile);profileFeedback.textContent='Profile saved to the database.';}catch(error){profileFeedback.textContent=error.message;}finally{save.disabled=false;}});
+    loadCompanyProfile();
 
-    const liveOrders=[
-        {id:'ORD-CM-2601',client:'Sofia Almeida',origin:'Rua da Universidade, Porto',destination:'Avenida dos Aliados, Porto',courierId:'CR-00284',vehicleId:'VEH-001',service:'express',status:'in_transit',expectedAt:addMinutes(now,42),distance:8.4,cargo:'4 parcels · 48 kg'},
-        {id:'ORD-CM-2602',client:'Norte Office, Lda.',origin:'Matosinhos',destination:'Vila Nova de Gaia',courierId:'CR-00319',vehicleId:'VEH-003',service:'standard',status:'picked_up',expectedAt:addMinutes(now,71),distance:17.6,cargo:'12 parcels · 210 kg'},
-        {id:'ORD-CM-2603',client:'Miguel Lopes',origin:'Boavista, Porto',destination:'Foz do Douro, Porto',courierId:'CR-00407',vehicleId:'VEH-006',service:'express',status:'delivery_day',expectedAt:addMinutes(now,29),distance:6.2,cargo:'1 parcel · 3 kg'}
-    ];
+    const vehicles=[],couriers=[],liveOrders=[],history=[];
+    const knownVehicles=new Map(),knownCouriers=new Map();
+    let fleetLoading=false,removalPending=false,fleetSignature=null,fleetReloadRequested=false;
+    const fleetFeedback=document.createElement('p');fleetFeedback.setAttribute('role','status');fleetFeedback.hidden=true;
+    document.querySelector('main').prepend(fleetFeedback);
+    async function refreshCompanyFleet(force=false){
+        if(fleetLoading){if(force===true)fleetReloadRequested=true;return;}
+        if(removalPending&&force!==true)return;fleetLoading=true;
+        try{
+            const response=await fetch('backend/api/company.php?action=directory',{cache:'no-store'}),data=await response.json();
+            if(!response.ok||!data.ok)throw Error(data.error||'Could not load your company fleet.');
+            const signature=JSON.stringify(data);if(signature===fleetSignature){fleetFeedback.hidden=true;return;}
+            const allVehicles=data.vehicles.map(row=>({id:'VEH-'+row.vehicle_id,dbId:Number(row.vehicle_id),type:row.type_name,brand:row.brand||'',model:row.model||'',plate:row.license_plate,year:row.year||'',color:row.color||'',fuel:row.fuel_type||'',status:row.approval_status==='pending'?'pending':row.operational_status==='in_use'?'in_use':row.operational_status==='maintenance'?'blocked':'parked',courierId:null,orderId:null,approval:row.approval_status,removed:!!row.deleted_at||row.operational_status==='inactive'||row.approval_status==='rejected',docs:[{name:'Registration certificate',expiry:null,onFile:!!row.registration_doc},{name:'Inspection certificate',expiry:row.inspection_expiry_date,onFile:!!row.inspection_expiry_doc},{name:'Insurance certificate',expiry:row.insurance_expiry_date,onFile:!!row.insurance_expiry_doc}]}));
+            const allCouriers=data.couriers.map(row=>({id:'COU-'+row.courier_id,dbId:Number(row.courier_id),name:row.name,email:row.email,phone:row.phone,status:Number(row.is_available)?'available':'offline',mode:row.regime_type||'Not selected',vehicleId:null,orderId:null,rating:row.rating===null?null:Number(row.rating),deliveries:Number(row.deliveries),removed:!!row.closed_at||!!row.removed_at||row.approval_status!=='approved'}));
+            knownVehicles.clear();knownCouriers.clear();for(const item of allVehicles)knownVehicles.set(item.id,item);for(const person of allCouriers)knownCouriers.set(person.id,person);
+            const active=[],past=[];
+            for(const row of data.orders){
+                const order={id:'ORD-'+row.order_id,client:row.client_name,origin:row.pickup_address,destination:row.dropoff_address,courierId:'COU-'+row.courier_id,vehicleId:row.vehicle_id?'VEH-'+row.vehicle_id:null,service:row.service_type,status:row.courier_phase||row.order_status,expectedAt:new Date(String(row.expected_delivery_time).replace(' ','T')),date:new Date(String(row.created_at).replace(' ','T')),distance:Number(row.distance_km),cargo:row.cargo||'',cancellation:row.notes||''};
+                if(['assigned','in_transit','failed','rto'].includes(row.order_status)&&['initiated','in_progress'].includes(row.route_status)){
+                    active.push(order);const person=knownCouriers.get(order.courierId),item=knownVehicles.get(order.vehicleId);
+                    if(person){person.status='on_delivery';person.vehicleId=order.vehicleId;person.orderId=order.id;}
+                    if(item){item.status='in_use';item.courierId=order.courierId;item.orderId=order.id;}
+                }else past.push(order);
+            }
+            vehicles.splice(0,vehicles.length,...allVehicles.filter(item=>!item.removed&&data.active_vehicle_ids.includes(item.dbId)));couriers.splice(0,couriers.length,...allCouriers.filter(person=>!person.removed&&data.active_courier_ids.includes(person.dbId)));liveOrders.splice(0,liveOrders.length,...active);history.splice(0,history.length,...past);
+            for(const id of ['history-vehicle-filter','history-courier-filter']){const select=$(id);select.dataset.previous=select.value;select.options.length=1;}
+            populateHistoryFilters();for(const id of ['history-vehicle-filter','history-courier-filter']){const select=$(id);if(Array.from(select.options).some(option=>option.value===select.dataset.previous))select.value=select.dataset.previous;}
+            renderOperationalSummary();renderWarnings();renderOverviewOperations();renderFleet();renderOperations();renderHistory();renderCouriers();
+            if(fleetSignature===null){notifications=warnings().map(({vehicle:item,doc,state},index)=>({id:index+1,title:state.level==='expired'?'Document expired':'Document expiring soon',message:item.plate+': '+doc.name+' - '+state.label,vehicleId:item.id}));renderNotifications();}
+            fleetSignature=signature;fleetFeedback.hidden=true;
+        }catch(error){fleetFeedback.textContent=error.message;fleetFeedback.hidden=false;}finally{fleetLoading=false;if(fleetReloadRequested){fleetReloadRequested=false;refreshCompanyFleet(true);}}
+    }
+    async function removeCompanyMember(kind,id,button){
+        if(removalPending)return;
+        const item=(kind==='vehicle'?vehicles:couriers).find(row=>row.dbId===Number(id));if(!item)return;
+        const name=kind==='vehicle'?item.plate:item.name;
+        if(!window.confirm('Remove '+name+'? This will deactivate the '+kind+' and preserve its history.'))return;
+        const reason=window.prompt('Reason for removal:','Removed by company manager');if(reason===null)return;
+        if(!reason.trim()){window.alert('Please provide a reason for removal.');return;}
+        removalPending=true;button.disabled=true;
+        try{const response=await fetch('backend/api/company.php?action=remove_'+kind,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:Number(id),reason:reason.trim()})}),result=await response.json();if(!response.ok||!result.ok)throw Error(result.error||'Could not remove this '+kind+'.');fleetSignature=null;await refreshCompanyFleet(true);}
+        catch(error){window.alert(error.message);}finally{removalPending=false;button.disabled=false;}
+    }
 
-    const historySeed=[
-        ['ORD-CM-2598','Clínica Central','Porto','Maia','CR-00284','VEH-001','express','completed',-1],
-        ['ORD-CM-2597','Rita Sousa','Matosinhos','Porto','CR-00319','VEH-003','standard','completed',-2],
-        ['ORD-CM-2596','Tech Norte','Porto','Braga','CR-00284','VEH-001','standard','completed',-3],
-        ['ORD-CM-2595','Paulo Rocha','Gaia','Porto','CR-00407','VEH-006','express','cancelled',-4],
-        ['ORD-CM-2594','Farmácia Nova','Maia','Gondomar','CR-00319','VEH-003','express','completed',-5],
-        ['ORD-CM-2593','Inês Dias','Porto','Matosinhos','CR-00438','VEH-002','standard','completed',-7],
-        ['ORD-CM-2592','ACME Portugal','Gaia','Aveiro','CR-00284','VEH-001','standard','completed',-9],
-        ['ORD-CM-2591','Carlos Pinto','Porto','Gaia','CR-00407','VEH-006','express','completed',-12]
-    ];
-    const history=historySeed.map(([id,client,origin,destination,courierId,vehicleId,service,status,days])=>({id,client,origin,destination,courierId,vehicleId,service,status,date:addDays(now,days),cancellation:status==='cancelled'?'Customer unavailable at the delivery address.':''}));
-
-    const vehicle=id=>vehicles.find(item=>item.id===id);
-    const courier=id=>couriers.find(item=>item.id===id);
+    const vehicle=id=>knownVehicles.get(id)||{id:id||'',brand:'',model:'',plate:'Not assigned'};
+    const courier=id=>knownCouriers.get(id)||{id:id||'',name:'Not assigned'};
     const liveOrder=id=>liveOrders.find(item=>item.id===id);
     const statusLabel=value=>({in_use:'In use',parked:'Parked',pending:'Pending approval',on_delivery:'On delivery',available:'Available',offline:'Offline',in_transit:'In transit',picked_up:'Picked up',delivery_day:'Delivery day',completed:'Completed',cancelled:'Cancelled'}[value]||value);
     const statusClass=value=>`status-${value.replaceAll('_','-')}`;
 
     function documentState(doc) {
+        if(!doc.expiry&&doc.onFile)return {level:'valid',label:'On file',days:null};
         if(!doc.expiry)return doc.note==='Not required'?{level:'valid',label:'Not required',days:null}:{level:'pending',label:'Pending review',days:null};
         const days=Math.ceil((new Date(`${doc.expiry}T23:59:59`).getTime()-Date.now())/86400000);
         if(days<0)return {level:'expired',label:`Expired ${Math.abs(days)} day${Math.abs(days)===1?'':'s'} ago`,days};
@@ -92,8 +145,8 @@ document.addEventListener('click', async event => {
     function renderOperationalSummary() {
         $('overview-vehicle-count').textContent=vehicles.length;
         $('overview-courier-count').textContent=couriers.length;
-        $('overview-vehicle-list').innerHTML=vehicles.map(item=>{const person=courier(item.courierId);return `<li class="overview-list-row"><div class="overview-list-primary"><span class="overview-list-icon" aria-hidden="true">${item.type==='Motorcycle'?'MC':'VAN'}</span><div><strong>${esc(item.brand)} ${esc(item.model)}</strong><small>${esc(item.plate)} · ${esc(item.id)}</small></div></div><span class="overview-list-detail"><small>Status</small><span class="company-status-pill ${statusClass(item.status)}">${esc(statusLabel(item.status))}</span></span><span class="overview-list-detail"><small>Assigned courier</small><strong>${person?esc(person.name):'Not assigned'}</strong></span></li>`;}).join('');
-        $('overview-courier-list').innerHTML=couriers.map(person=>{const initials=person.name.split(/\s+/).map(part=>part[0]).slice(0,2).join('');return `<li class="overview-list-row"><div class="overview-list-primary"><span class="overview-list-icon" aria-hidden="true">${esc(initials)}</span><div><strong>${esc(person.name)}</strong><small>${esc(person.id)}</small></div></div><span class="overview-list-detail"><small>Status</small><span class="company-status-pill ${statusClass(person.status)}">${esc(statusLabel(person.status))}</span></span><span class="overview-list-detail"><small>Work mode</small><span class="work-mode-pill work-mode-${esc(person.mode)}">${esc(person.mode)}</span></span></li>`;}).join('');
+        $('overview-vehicle-list').innerHTML=vehicles.map(item=>{const person=courier(item.courierId);return `<li class="overview-list-row"><div class="overview-list-primary"><span class="overview-list-icon" aria-hidden="true">${item.type==='Motorcycle'?'MC':'VAN'}</span><div><strong>${esc(item.brand)} ${esc(item.model)}</strong><small>${esc(item.plate)} · ${esc(item.id)}</small></div></div><span class="overview-list-detail"><small>Status</small><span class="company-status-pill ${statusClass(item.status)}">${esc(statusLabel(item.status))}</span></span><span class="overview-list-detail"><small>Assigned courier</small><strong>${person?esc(person.name):'Not assigned'}</strong><button class="table-action" type="button" data-remove-vehicle="${item.dbId}">Remove Vehicle</button></span></li>`;}).join('');
+        $('overview-courier-list').innerHTML=couriers.map(person=>{const initials=person.name.split(/\s+/).map(part=>part[0]).slice(0,2).join('');return `<li class="overview-list-row"><div class="overview-list-primary"><span class="overview-list-icon" aria-hidden="true">${esc(initials)}</span><div><strong>${esc(person.name)}</strong><small>${esc(person.id)}</small></div></div><span class="overview-list-detail"><small>Status</small><span class="company-status-pill ${statusClass(person.status)}">${esc(statusLabel(person.status))}</span></span><span class="overview-list-detail"><small>Work mode</small><span class="work-mode-pill work-mode-${esc(person.mode)}">${esc(person.mode)}</span><button class="table-action" type="button" data-remove-courier="${person.dbId}">Remove Courier</button></span></li>`;}).join('');
         $('company-current-date').dateTime=isoDate(now);
         $('company-current-date').textContent=dateFormat.format(now);
     }
@@ -120,7 +173,7 @@ document.addEventListener('click', async event => {
     }
     function renderFleet() {
         const rows=fleetRows();
-        $('fleet-table-body').innerHTML=rows.map(item=>{const person=courier(item.courierId),health=documentHealth(item);return `<tr><td><strong>${esc(item.brand)} ${esc(item.model)}</strong><small>${esc(item.plate)} · ${esc(item.type)}</small></td><td><span class="company-status-pill ${statusClass(item.status)}">${esc(statusLabel(item.status))}</span></td><td>${person?`<strong>${esc(person.name)}</strong><small>${esc(person.id)}</small>`:'<span>—</span>'}</td><td><span class="document-health is-${health.level}"><i class="document-health-dot"></i>${esc(health.label)}</span></td><td>${item.orderId?`<strong>${esc(item.orderId)}</strong><small>${esc(liveOrder(item.orderId)?.destination||'')}</small>`:'—'}</td><td><button class="table-action" type="button" data-vehicle-details="${esc(item.id)}">View details</button></td></tr>`;}).join('');
+        $('fleet-table-body').innerHTML=rows.map(item=>{const person=courier(item.courierId),health=documentHealth(item);return `<tr><td><strong>${esc(item.brand)} ${esc(item.model)}</strong><small>${esc(item.plate)} · ${esc(item.type)}</small></td><td><span class="company-status-pill ${statusClass(item.status)}">${esc(statusLabel(item.status))}</span></td><td>${person?`<strong>${esc(person.name)}</strong><small>${esc(person.id)}</small>`:'<span>—</span>'}</td><td><span class="document-health is-${health.level}"><i class="document-health-dot"></i>${esc(health.label)}</span></td><td>${item.orderId?`<strong>${esc(item.orderId)}</strong><small>${esc(liveOrder(item.orderId)?.destination||'')}</small>`:'—'}</td><td><button class="table-action" type="button" data-vehicle-details="${esc(item.id)}">View details</button> <button class="table-action" type="button" data-remove-vehicle="${item.dbId}">Remove Vehicle</button></td></tr>`;}).join('');
         $('fleet-empty').hidden=rows.length>0;
     }
 
@@ -148,7 +201,7 @@ document.addEventListener('click', async event => {
         const query=$('courier-search').value.trim().toLowerCase(),status=$('courier-status-filter').value;
         const rows=couriers.filter(person=>{const item=vehicle(person.vehicleId),haystack=`${person.name} ${person.id} ${person.email} ${item?.plate||''} ${item?.brand||''}`.toLowerCase();return(!query||haystack.includes(query))&&(status==='all'||person.status===status);});
         $('courier-summary').innerHTML=`<span><strong>${couriers.length}</strong> approved couriers</span><span><strong>${couriers.filter(item=>item.status==='on_delivery').length}</strong> on delivery</span><span><strong>${couriers.filter(item=>item.status==='available').length}</strong> available</span>`;
-        $('courier-list').innerHTML=rows.map(person=>{const item=vehicle(person.vehicleId),initials=person.name.split(/\s+/).map(part=>part[0]).slice(0,2).join('');return `<article class="courier-card"><div class="courier-card-heading"><span class="courier-photo">${esc(initials)}</span><div><h2>${esc(person.name)}</h2><p>${esc(person.id)} · ${esc(person.email)}</p></div></div><span class="company-status-pill ${statusClass(person.status)}">${esc(statusLabel(person.status))}</span><div class="courier-details"><div><span>Current vehicle</span><strong>${item?`${esc(item.brand)} ${esc(item.model)} · ${esc(item.plate)}`:'No vehicle assigned'}</strong></div><div><span>Current order</span><strong>${esc(person.orderId||'No active order')}</strong></div><div><span>Performance</span><strong>★ ${person.rating.toFixed(1)} · ${person.deliveries} deliveries</strong></div></div></article>`;}).join('');
+        $('courier-list').innerHTML=rows.map(person=>{const item=vehicle(person.vehicleId),initials=person.name.split(/\s+/).map(part=>part[0]).slice(0,2).join('');return `<article class="courier-card"><div class="courier-card-heading"><span class="courier-photo">${esc(initials)}</span><div><h2>${esc(person.name)}</h2><p>${esc(person.id)} · ${esc(person.email)}</p></div></div><span class="company-status-pill ${statusClass(person.status)}">${esc(statusLabel(person.status))}</span><div class="courier-details"><div><span>Current vehicle</span><strong>${person.vehicleId?`${esc(item.brand)} ${esc(item.model)} · ${esc(item.plate)}`:'No vehicle assigned'}</strong></div><div><span>Current order</span><strong>${esc(person.orderId||'No active order')}</strong></div><div><span>Performance</span><strong>★ ${(person.rating===null?'Not rated':person.rating.toFixed(1))} · ${person.deliveries} deliveries</strong></div></div><button class="table-action" type="button" data-remove-courier="${person.dbId}">Remove Courier</button></article>`;}).join('');
         $('courier-empty').hidden=rows.length>0;
     }
 
@@ -233,14 +286,29 @@ document.addEventListener('click', async event => {
         if(firstInvalid){firstInvalid.focus({preventScroll:true});firstInvalid.closest('[data-company-vehicle-card]').scrollIntoView({behavior:'smooth',block:'center'});return false;}
         return true;
     }
-    function submitCompanyVehicles(event) {
+    async function submitCompanyVehicles(event) {
         event.preventDefault();
-        $('company-vehicle-form-error').textContent='';
-        if(!validateCompanyVehicleForm()){$('company-vehicle-form-error').textContent='Review the highlighted vehicle information before submitting.';return;}
-        $('company-vehicle-registration-dialog').close();
-        $('company-vehicle-registration-success').showModal();
-        $('company-vehicle-registration-form').reset();
-        $('company-vehicle-form-list').innerHTML='';companyVehicleFormIndex=0;addCompanyVehicleCard();
+        const form=$('company-vehicle-registration-form'),error=$('company-vehicle-form-error'),submit=form.querySelector('[type="submit"]');
+        if(submit.disabled)return;
+        error.textContent='';
+        if(!validateCompanyVehicleForm()){error.textContent='Review the highlighted vehicle information before submitting.';return;}
+        const body=new FormData();
+        const fields={brand:'brand',model:'model',color:'vehicle_color',year:'vehicle_year',plate:'license_plate',maxWeight:'max_weight',maxVolume:'max_volume'};
+        const fuels={Diesel:'diesel',Gasoline:'petrol',Gas:'gas',Electric:'electric',Hybrid:'hybrid'};
+        Array.from($('company-vehicle-form-list').querySelectorAll('[data-company-vehicle-card]')).forEach((card,index)=>{
+            body.append('vehicles['+index+'][vehicle_type]',card.querySelector('input[type="radio"]:checked').value);
+            for(const [name,key] of Object.entries(fields))body.append('vehicles['+index+']['+key+']',card.querySelector('[name="'+name+'"]').value.trim());
+            body.append('vehicles['+index+'][fuel_type]',fuels[card.querySelector('[name="fuel"]').value]);
+            for(const name of ['registration','inspection','insurance']){const file=card.querySelector('[name="'+name+'"]').files[0];if(file)body.append('vehicles['+index+'][vehicle_'+name+'_document]',file);}
+        });
+        submit.disabled=true;
+        try{
+            const response=await fetch('backend/api/auth.php?action=register_company_vehicle',{method:'POST',body}),data=await response.json();
+            if(!response.ok||!data.ok)throw Error(data.error||'Could not submit your vehicles for approval.');
+            $('company-vehicle-registration-dialog').close();$('company-vehicle-registration-success').showModal();
+            form.reset();$('company-vehicle-form-list').innerHTML='';companyVehicleFormIndex=0;addCompanyVehicleCard();
+            fleetSignature=null;await refreshCompanyFleet(true);
+        }catch(failure){error.textContent=failure.message;}finally{submit.disabled=false;}
     }
 
     function showView(name) {
@@ -257,6 +325,7 @@ document.addEventListener('click', async event => {
         window.scrollTo({top:0,behavior:'smooth'});
     }
 
+    refreshCompanyFleet();setInterval(()=>{if(!document.hidden&&!removalPending)refreshCompanyFleet();},5000);window.addEventListener('focus',refreshCompanyFleet);
     populateHistoryFilters();renderOperationalSummary();renderWarnings();renderOverviewOperations();renderFleet();renderOperations();renderHistory();renderCouriers();renderNotifications();addCompanyVehicleCard();
     ['fleet-search','fleet-status-filter','fleet-document-filter'].forEach(id=>$(id).addEventListener('input',renderFleet));
     $('operations-filter').addEventListener('change',renderOperations);
@@ -269,6 +338,7 @@ document.addEventListener('click', async event => {
     $('company-vehicle-form-list').addEventListener('input',event=>{const field=event.target;if(!(field instanceof HTMLInputElement))return;if(field.type==='radio'){field.closest('[data-company-vehicle-card]').querySelectorAll('input[type="radio"]').forEach(option=>showCompanyVehicleError(option,''));return;}showCompanyVehicleError(field,'');if(field.name==='plate'){const characters=field.value.replace(/[^a-z0-9]/gi,'').toUpperCase().slice(0,6);field.value=characters.match(/.{1,2}/g)?.join('-')||'';}if(['year','maxWeight'].includes(field.name))field.value=field.value.replace(/\D/g,'');});
     $('company-vehicle-form-list').addEventListener('change',event=>{const field=event.target;if(!(field instanceof HTMLInputElement||field instanceof HTMLSelectElement))return;showCompanyVehicleError(field,'');if(field instanceof HTMLInputElement&&field.type==='file')field.closest('.company-vehicle-upload').querySelector('.company-vehicle-file-name').textContent=field.files.length?field.files[0].name:'No file selected.';});
     document.addEventListener('click',event=>{
+        const removal=event.target.closest('[data-remove-vehicle],[data-remove-courier]');if(removal){removeCompanyMember(removal.hasAttribute('data-remove-vehicle')?'vehicle':'courier',removal.dataset.removeVehicle||removal.dataset.removeCourier,removal);return;}
         const vehicleButton=event.target.closest('[data-vehicle-details]');if(vehicleButton)showVehicleDetails(vehicleButton.dataset.vehicleDetails);
         const orderButton=event.target.closest('[data-order-details]');if(orderButton)showOrderDetails(orderButton.dataset.orderDetails);
         const removeButton=event.target.closest('[data-remove-notification]');if(removeButton){notifications=notifications.filter(note=>String(note.id)!==removeButton.dataset.removeNotification);renderNotifications();}

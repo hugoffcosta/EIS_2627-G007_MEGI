@@ -1,3 +1,22 @@
+// Database-backed profile helpers; no personal data is saved in browser storage.
+window.profileRequest=async function(action,data){
+    const response=await fetch('backend/api/profile.php?action='+action,{cache:'no-store',...(data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{})});
+    const result=await response.json();if(!response.ok||!result.ok)throw Error(result.error||'Could not load or save your profile.');return result;
+};
+window.addProfileFields=function(form,fields){
+    const container=form.querySelector('.form-grid')||form;
+    for(const [name,label,type='text'] of fields){
+        if(form.querySelector('[name="'+name+'"]')||form.querySelector('[data-profile-extra="'+name+'"]'))continue;
+        const group=document.createElement('div');group.className='form-group';
+        const caption=document.createElement('label'),input=document.createElement('input');
+        input.id=form.id+'-'+name;input.name=name;input.type=type;input.dataset.profileExtra=name;caption.htmlFor=input.id;caption.textContent=label;
+        if(type==='password')input.autocomplete=name==='current_password'?'current-password':'new-password';
+        group.append(caption,input);container.append(group);
+    }
+};
+window.profileExtraData=form=>Object.fromEntries(Array.from(form.querySelectorAll('[data-profile-extra]')).map(input=>[input.name,input.value]));
+window.fillProfileExtras=function(form,profile){for(const input of form.querySelectorAll('[data-profile-extra]'))input.value=input.type==='password'?'':profile[input.name]||'';};
+
 (async () => {
 'use strict';
 document.documentElement.style.visibility = 'hidden';
@@ -15,8 +34,10 @@ document.querySelectorAll('[data-name]').forEach(node => node.textContent = cour
 document.querySelectorAll('[data-first-name]').forEach(node => node.textContent = courierUser.name.split(/\s+/)[0] + '.');
 document.querySelectorAll('[data-initials]').forEach(node => node.textContent = courierUser.name.split(/\s+/).map(part => part[0]).slice(0, 2).join('').toUpperCase());
 document.querySelectorAll('[data-courier-id]').forEach(node => node.textContent = courierCode);
-const profileValues = {name:courierUser.name,email:courierUser.email,phone:courierUser.phone,nif:courierUser.nif,birth:courierUser.birth_date?.split('-').reverse().join('-'),citizen:courierUser.cc_number,address:courierUser.address,postal:courierUser.postal_code,city:''};
+const profileValues = {name:courierUser.name,email:courierUser.email,phone:courierUser.phone,nif:courierUser.nif,birth:courierUser.birth_date?.split('-').reverse().join('-'),citizen:courierUser.cc_number,address:courierUser.address,postal:courierUser.postal_code,city:courierUser.city||'',iban:courierUser.iban};
 document.querySelectorAll('[data-value]').forEach(node => {if(Object.hasOwn(profileValues,node.dataset.value))node.textContent=profileValues[node.dataset.value]||'';});
+function paintCourierPhoto(){if(courierUser.photo_url)document.querySelectorAll('[data-photo]').forEach(image=>{image.src=courierUser.photo_url+(courierUser.photo_url.includes('?')?'&':'?')+'v='+Date.now();image.hidden=false;image.previousElementSibling?.setAttribute('hidden','');});}
+paintCourierPhoto();
 async function refreshCourierFleet(){
 const fleetList=document.querySelector('.fleet-list');
 try {
@@ -391,6 +412,9 @@ document.addEventListener('click', async event => {
     if (document.getElementById('profile-edit-form')) {
     const editor = document.getElementById('profile-editor');
     const form = document.getElementById('profile-edit-form');
+    addProfileFields(form,[['iban','IBAN'],['current_password','Current password','password'],['new_password','New password','password'],['confirm_password','Confirm password','password']]);
+    fillProfileExtras(form,courierUser);
+    const editFeedback=document.createElement('p');editFeedback.setAttribute('role','status');form.append(editFeedback);
     const birth = form.elements.namedItem('birth');
     const profilePostal=form.elements.namedItem('postal'),profileDistrict=form.elements.namedItem('city');
     const profilePostalStatus=document.getElementById('profile-postal-status'),profilePostalRetry=document.getElementById('profile-postal-retry');
@@ -444,8 +468,10 @@ document.addEventListener('click', async event => {
     profilePostal.addEventListener('change',()=>scheduleProfilePostalLookup());
     profilePostalRetry.addEventListener('click',()=>{scheduleProfilePostalLookup(true);if(profilePostalTimer)startProfilePostalLookup();});
     editor.addEventListener('close',()=>{cancelProfilePostalLookup();profilePostalCode=null;});
-    document.querySelectorAll('[data-open-profile]').forEach(button => button.addEventListener('click', () => {
-        form.querySelectorAll('input').forEach(input => {
+    document.querySelectorAll('[data-open-profile]').forEach(button => button.addEventListener('click', async () => {
+        try{courierUser={...courierUser,...(await profileRequest('me')).profile};const values={...courierUser,postal:courierUser.postal_code,birth:courierUser.birth_date?.split('-').reverse().join('-'),citizen:courierUser.cc_number};document.querySelectorAll('[data-value]').forEach(node=>{if(Object.hasOwn(values,node.dataset.value))node.textContent=values[node.dataset.value]||'';});}catch(error){document.getElementById('profile-feedback').textContent=error.message;return;}
+        fillProfileExtras(form,courierUser);editFeedback.textContent='';
+        form.querySelectorAll('input:not([data-profile-extra])').forEach(input => {
             const current = document.querySelector(`[data-value="${input.name}"]`).textContent;
             input.value = input.name === 'birth' ? current.split('-').reverse().join('-') : current;
         });
@@ -476,7 +502,11 @@ document.addEventListener('click', async event => {
             if(profilePostalTimer)startProfilePostalLookup();
             if(profilePostalPending)await profilePostalPending;
             if(!editor.open||request!==profilePostalRequest||!validateProfile())return;
-        form.querySelectorAll('input').forEach(input => {
+        const payload={...Object.fromEntries(new FormData(form)),...profileExtraData(form)};
+        const result=await profileRequest('update',payload);
+        courierUser={...courierUser,...result.profile};
+        document.querySelectorAll('[data-value="iban"]').forEach(node=>node.textContent=courierUser.iban||'');
+        form.querySelectorAll('input:not([data-profile-extra])').forEach(input => {
             document.querySelector(`[data-value="${input.name}"]`).textContent = input.name === 'birth' ? input.value.split('-').reverse().join('-') : input.value.trim();
         });
         const name = form.elements.namedItem('name').value.trim();
@@ -484,24 +514,22 @@ document.addEventListener('click', async event => {
         const firstName = document.querySelector('[data-first-name]');
         if (firstName) firstName.textContent = `${name.split(/\s+/)[0]}.`;
         document.querySelectorAll('[data-initials]').forEach(node => { node.textContent = name.split(/\s+/).map(part => part[0]).slice(0, 2).join('').toUpperCase(); });
-        editor.close(); document.getElementById('profile-feedback').textContent = 'Profile updated for this demonstration.';
+        editor.close(); document.getElementById('profile-feedback').textContent = 'Profile saved to the database.';
         window.dispatchEvent(new CustomEvent('cms:notification',{detail:{type:'profile',title:'Profile updated',message:'Your profile changes were applied.',target:'profile'}}));
-        } finally {save.disabled=false;}
+        } catch(error){editFeedback.textContent=error.message;} finally {save.disabled=false;}
     });
-    let photoUrl;
-    document.getElementById('profile-photo').addEventListener('change', event => {
+    document.getElementById('profile-photo').addEventListener('change', async event => {
         const file = event.target.files[0]; if (!file) return;
         const feedback = document.getElementById('photo-feedback');
         const error = fileMessage(event.target);
         if (error) {
             feedback.textContent = error; event.target.value = ''; return;
         }
-        feedback.textContent = '';
-        if (photoUrl) URL.revokeObjectURL(photoUrl);
-        photoUrl = URL.createObjectURL(file);
-        document.querySelectorAll('[data-photo]').forEach(image => { image.src = photoUrl; image.hidden = false; image.previousElementSibling.setAttribute('hidden', ''); });
+        feedback.textContent='Saving photo...';
+        const body=new FormData();body.append('photo',file);
+        try{const response=await fetch('backend/api/profile.php?action=photo',{method:'POST',body}),data=await response.json();if(!response.ok||!data.ok)throw Error(data.error||'Could not save your photo.');courierUser={...courierUser,...data.profile};paintCourierPhoto();feedback.textContent='Photo saved to the database.';}catch(error){feedback.textContent=error.message;}
+
     });
-    window.addEventListener('pagehide', () => { if (photoUrl) URL.revokeObjectURL(photoUrl); });
     }
     setupVehicleForm(document.getElementById('vehicle-registration-form'));
 })();

@@ -25,7 +25,7 @@ class RegistrationService
     private FileStorage $files;
 
     /** Combustível do formulário -> valor na BD */
-    private const FUEL_MAP = ['diesel' => 'diesel', 'petrol' => 'gasoline', 'gas' => 'gas', 'electric' => 'electric'];
+    private const FUEL_MAP = ['diesel' => 'diesel', 'petrol' => 'gasoline', 'gas' => 'gas', 'electric' => 'electric', 'hybrid' => 'hybrid'];
 
     public function __construct()
     {
@@ -95,7 +95,7 @@ class RegistrationService
                 throw new InvalidArgumentException('Enter the Company ID of the company you work for.');
             }
             $company = $this->companies->findByCode($companyCode);
-            if ($company === null) {
+            if ($company === null || $company['approval_status'] !== 'approved' || $company['closed_at'] !== null) {
                 throw new InvalidArgumentException('There is no company with this Company ID. Check the ID with your company.');
             }
             $companyId = (int) $company['company_id'];
@@ -107,13 +107,13 @@ class RegistrationService
         try {
             // 4. Guardar os documentos do estafeta
             $docs = [
-                'profile_photo'           => $this->files->save($files['profile_photo'] ?? null, 'couriers', 'Profile photo', true),
-                'iban_proof_doc'          => $this->files->save($files['iban_proof'] ?? null, 'couriers', 'IBAN proof'),
-                'identity_doc'            => $this->files->save($files['identity_document'] ?? null, 'couriers', 'Identification document'),
-                'driving_license_doc'     => $this->files->save($files['driving_license'] ?? null, 'couriers', 'Driving licence'),
-                'criminal_record_doc'     => $this->files->save($files['criminal_record_document'] ?? null, 'couriers', 'Criminal record certificate'),
+                'profile_photo'           => $this->files->readForDatabase($files['profile_photo'] ?? null, 'Profile photo', true),
+                'iban_proof_doc'          => $this->files->readForDatabase($files['iban_proof'] ?? null, 'IBAN proof'),
+                'identity_doc'            => $this->files->readForDatabase($files['identity_document'] ?? null, 'Identification document'),
+                'driving_license_doc'     => $this->files->readForDatabase($files['driving_license'] ?? null, 'Driving licence'),
+                'criminal_record_doc'     => $this->files->readForDatabase($files['criminal_record_document'] ?? null, 'Criminal record certificate'),
                 'company_certificate_doc' => $affiliated
-                    ? $this->files->save($files['company_certificate'] ?? null, 'couriers', 'Company affiliation certificate')
+                    ? $this->files->readForDatabase($files['company_certificate'] ?? null, 'Company affiliation certificate')
                     : null,
             ];
             $vehicles = $this->saveVehicleDocuments($vehicles);
@@ -149,7 +149,6 @@ class RegistrationService
             Database::commit();
         } catch (Throwable $e) {
             Database::rollBack();
-            $this->files->deleteSaved();   // não deixar ficheiros de um registo que falhou
             throw $e;
         }
 
@@ -216,7 +215,6 @@ class RegistrationService
             Database::commit();
         } catch (Throwable $e) {
             Database::rollBack();
-            $this->files->deleteSaved();
             throw $e;
         }
 
@@ -252,10 +250,27 @@ class RegistrationService
             Database::commit();
         } catch (Throwable $e) {
             Database::rollBack();
-            $this->files->deleteSaved();
             throw $e;
         }
         return ['vehicle_ids' => $ids, 'vehicles' => count($ids), 'status' => 'pending'];
+    }
+
+    /** New fleet vehicles use the existing document validation and atomic SQL upload. */
+    public function registerCompanyVehicles(array $post,array $files):array
+    {
+        $session=AuthService::requireRole('company');
+        $vehicles=$this->readVehicles($post,$files);
+        if(!$vehicles||count($vehicles)>20)throw new InvalidArgumentException('Submit between 1 and 20 vehicles.');
+        $vehicles=$this->saveVehicleDocuments($vehicles);$ids=[];
+        Database::beginTransaction();
+        try{
+            $q=Database::getConnection()->prepare('SELECT approval_status,closed_at FROM company WHERE company_id=? FOR UPDATE');
+            $q->execute([(int)$session['company_id']]);$company=$q->fetch();
+            if(!$company||$company['approval_status']!=='approved'||$company['closed_at']!==null)throw new DomainException('Only approved, active companies can register fleet vehicles.');
+            foreach($vehicles as $vehicle){$vehicle['company_id']=(int)$session['company_id'];$ids[]=$this->vehicles->create($vehicle);}
+            Database::commit();
+        }catch(Throwable $e){Database::rollBack();throw $e;}
+        return ['vehicle_ids'=>$ids,'vehicles'=>count($ids),'status'=>'pending'];
     }
 
     /** Password: 8+ caracteres, uma maiúscula e um número (igual ao formulário). */

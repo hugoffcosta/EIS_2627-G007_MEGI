@@ -50,9 +50,9 @@ class AuthService
             throw new RuntimeException('Access denied.', 403);
         }
         if(in_array($role,['client','courier','company'],true)){
-            $sql=$role==='company'?'SELECT closed_at FROM company WHERE company_id=?':'SELECT closed_at FROM user WHERE user_id=?';
+            $sql=$role==='company'?'SELECT closed_at FROM company WHERE company_id=?':'SELECT closed_at,account_status FROM user WHERE user_id=?';
             $stmt=Database::getConnection()->prepare($sql);$stmt->execute([$role==='company'?($_SESSION['company_id']??0):($_SESSION['user_id']??0)]);$account=$stmt->fetch();
-            if(!$account||$account['closed_at']!==null)throw new RuntimeException('This account is closed.',403);
+            if(!$account||$account['closed_at']!==null||($role==='courier'&&$account['account_status']!=='active'))throw new RuntimeException('This account is closed.',403);
         }
         return $_SESSION;
     }
@@ -326,16 +326,7 @@ class AuthService
         }
         self::requireRole($_SESSION['role']);
 
-        if ($_SESSION['role'] === 'courier') {
-            return $this->users->findCourierAccount((int) $_SESSION['user_id']);
-        }
-
-        return [
-            'user_id'    => $_SESSION['user_id'] ?? null,      // null nas empresas
-            'company_id' => $_SESSION['company_id'] ?? null,   // só empresas e estafetas de empresas
-            'role'       => $_SESSION['role'],
-            'name'       => $_SESSION['name'],
-            'email'      => $_SESSION['email'],
-        ];
+        require_once __DIR__ . '/ProfileService.php';
+        return (new ProfileService())->getMine();
     }
 }

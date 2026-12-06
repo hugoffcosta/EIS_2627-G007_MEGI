@@ -6,7 +6,7 @@ class FleetDAL
     public function directory(): array
     {
         $db = Database::getConnection();
-        $companies = $db->query("SELECT company_id, company_code, company_name, nif_company AS nif, email, phone, address
+        $companies = $db->query("SELECT company_id, company_code, company_name, manager_name, iban, nif_company AS nif, email, phone, address
                                 FROM company WHERE approval_status='approved' AND closed_at IS NULL ORDER BY company_name")->fetchAll();
         $couriers = $db->query("SELECT cp.courier_id, cp.company_id, cp.is_available, u.name, u.nif, u.email, u.phone,
                 cp.address, cp.iban, c.company_name,
@@ -19,7 +19,7 @@ class FleetDAL
                           AND s.status IN ('open','in_progress')) AS blocked
                 FROM courier_profile cp JOIN user u ON u.user_id=cp.user_id
                 LEFT JOIN company c ON c.company_id=cp.company_id
-                WHERE cp.approval_status='approved' AND u.closed_at IS NULL ORDER BY u.name")->fetchAll();
+                WHERE cp.approval_status='approved' AND cp.removed_at IS NULL AND u.account_status='active' AND u.closed_at IS NULL ORDER BY u.name")->fetchAll();
         $vehicles = $db->query("SELECT v.vehicle_id, v.company_id, v.license_plate, v.brand, v.model, v.year, v.type_name,
                 v.approval_status, v.operational_status, v.max_weight_kg, v.max_vol_m3,
                 v.registration_doc, v.insurance_expiry_doc, v.inspection_expiry_doc,

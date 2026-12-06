@@ -1,60 +1,51 @@
 <?php
-/**
- * Camada de Acesso a Dados (DAL) - dados pessoais do próprio utilizador (staff e admin).
- *
- * Só contém queries. As regras (quem pode mudar o quê) estão na BLL (ProfileService).
- */
-
 require_once __DIR__ . '/Database.php';
 
 class ProfileDAL
 {
     private PDO $db;
-
-    public function __construct()
+    private const TABLES = ['courier'=>'courier_profile','client'=>'client_profile','staff'=>'staff_profile','admin'=>'admin_profile','company'=>'company'];
+    public function __construct() { $this->db = Database::getConnection(); }
+    public function find(string $role, int $id): ?array
     {
-        $this->db = Database::getConnection();
+        $table=self::TABLES[$role];
+        $profileColumns=$role==='courier'?'p.courier_id,p.company_id,p.address,p.postal_code,p.city,p.iban,p.birth_date,p.cc_number,p.profile_photo,(p.photo_content IS NOT NULL) AS has_photo':'p.*';
+        $sql=$role==='company'
+            ? 'SELECT *, company_name AS name, nif_company AS nif FROM company WHERE company_id=? AND closed_at IS NULL'
+            : "SELECT $profileColumns,u.user_id,u.name,u.email,u.phone,u.nif,u.role,u.password_hash FROM user u JOIN $table p ON p.user_id=u.user_id WHERE u.user_id=? AND u.role=? AND u.closed_at IS NULL";
+        $q=$this->db->prepare($sql);$q->execute($role==='company'?[$id]:[$id,$role]);
+        $row=$q->fetch();if($row)$row['role']=$role;return $row?:null;
     }
-
-    /** Dados do utilizador; no staff junta o IBAN e o staff_id. */
-    public function findById(int $userId): ?array
+    public function photo(int $id):array
     {
-        $stmt = $this->db->prepare(
-            'SELECT u.user_id, u.name, u.email, u.phone, u.nif, u.role, u.password_hash,
-                    s.staff_id, s.iban, a.admin_id
-             FROM user u
-             LEFT JOIN staff_profile s ON s.user_id = u.user_id
-             LEFT JOIN admin_profile a ON a.user_id = u.user_id
-             WHERE u.user_id = ?'
-        );
-        $stmt->execute([$userId]);
-        $row = $stmt->fetch();
-        return $row ?: null;
+        $q=$this->db->prepare('SELECT photo_content AS content,photo_mime AS mime FROM courier_profile WHERE user_id=?');$q->execute([$id]);return $q->fetch()?:[];
     }
-
-    /** true se o email já pertence a outro utilizador. */
-    public function emailUsedByOther(string $email, int $userId): bool
+    public function savePhoto(int $id,string $content,string $mime):void
     {
-        $stmt = $this->db->prepare('SELECT 1 FROM user WHERE email = ? AND user_id <> ?');
-        $stmt->execute([$email, $userId]);
-        return $stmt->fetchColumn() !== false;
+        $q=$this->db->prepare('UPDATE courier_profile SET photo_content=?,photo_mime=? WHERE user_id=?');$q->execute([$content,$mime,$id]);
     }
-
-    public function updateUser(int $userId, string $name, string $email, string $phone): void
+    public function used(string $role, string $field, string $value, int $id): bool
     {
-        $stmt = $this->db->prepare('UPDATE user SET name = ?, email = ?, phone = ? WHERE user_id = ?');
-        $stmt->execute([$name, $email, $phone, $userId]);
+        $table=$role==='company'?'company':'user';$key=$role==='company'?'company_id':'user_id';
+        $column=$role==='company'&&$field==='nif'?'nif_company':$field;
+        if(!in_array($column,['email','nif','nif_company'],true))throw new LogicException('Invalid identity field');
+        $q=$this->db->prepare("SELECT 1 FROM $table WHERE $column=? AND $key<>?");$q->execute([$value,$id]);return (bool)$q->fetchColumn();
     }
-
-    public function updateStaffIban(int $userId, string $iban): void
+    public function save(string $role, int $id, array $common, array $profile): void
     {
-        $stmt = $this->db->prepare('UPDATE staff_profile SET iban = ? WHERE user_id = ?');
-        $stmt->execute([$iban, $userId]);
+        if($role==='company') {
+            $common['company_name']=$common['name'];unset($common['name']);
+            $common['nif_company']=$common['nif'];unset($common['nif']);
+            $this->update('company','company_id',$id,array_merge($common,$profile));
+        }else{
+            $this->update('user','user_id',$id,$common);
+            $this->update(self::TABLES[$role],'user_id',$id,$profile);
+        }
     }
-
-    public function updatePassword(int $userId, string $passwordHash): void
+    private function update(string $table,string $key,int $id,array $values):void
     {
-        $stmt = $this->db->prepare('UPDATE user SET password_hash = ? WHERE user_id = ?');
-        $stmt->execute([$passwordHash, $userId]);
+        if(!$values)return;
+        $set=implode(',',array_map(fn($column)=>"`$column`=?",array_keys($values)));
+        $q=$this->db->prepare("UPDATE $table SET $set WHERE $key=?");$q->execute([...array_values($values),$id]);
     }
 }

@@ -519,6 +519,12 @@ function toggleDetailsMap(id, lat1, lon1, lat2, lon2, originName, destName) {
     const feedback = document.getElementById('my-profile-feedback');
     const passwordFields = ['current_password', 'new_password', 'confirm_password'];
     const initials = name => name.trim().split(/\s+/).filter(Boolean).filter((_, i, all) => i === 0 || i === all.length - 1).map(part => part[0]).join('').toUpperCase();
+    const grid=form.querySelector('.form-grid')||form.querySelector('.profile-grid')||form;
+    for(const [name,label] of [['address','Address'],['postal_code','Postal code'],['city','City']]){
+        if(form.elements.namedItem(name))continue;
+        const group=document.createElement('div');group.className='profile-field';const caption=document.createElement('label'),input=document.createElement('input');input.className='form-control';input.name=name;input.id='my-profile-'+name;caption.htmlFor=input.id;caption.textContent=label;group.append(caption,input);grid.append(group);
+    }
+    if(form.elements.namedItem('nif')){form.elements.namedItem('nif').readOnly=false;form.elements.namedItem('nif').disabled=false;}
     let profile = null;
 
     function setFeedback(message, type) {
@@ -534,7 +540,7 @@ function toggleDetailsMap(id, lat1, lon1, lat2, lon2, originName, destName) {
     }
 
     function fillForm() {
-        ['name', 'email', 'phone', 'iban', 'nif'].forEach(key => { if (field(key)) field(key).value = profile[key] || ''; });
+        ['name', 'email', 'phone', 'iban', 'nif', 'address', 'postal_code', 'city'].forEach(key => { if (field(key)) field(key).value = profile[key] || ''; });
         if (field('role')) field('role').value = profile.role_label;
         passwordFields.forEach(key => { field(key).value = ''; });
         form.querySelectorAll('.profile-error').forEach(error => { error.textContent = ''; });
@@ -595,7 +601,7 @@ function toggleDetailsMap(id, lat1, lon1, lat2, lon2, originName, destName) {
         if (!profile) return;
         if (!validate()) { setFeedback('Please correct the highlighted fields.', 'error'); return; }
         const body = {};
-        ['name', 'email', 'phone', 'iban', ...passwordFields].forEach(key => { if (field(key)) body[key] = key.endsWith('password') ? field(key).value : field(key).value.trim(); });
+        ['name', 'email', 'phone', 'iban', 'nif', 'address', 'postal_code', 'city', ...passwordFields].forEach(key => { if (field(key)) body[key] = key.endsWith('password') ? field(key).value : field(key).value.trim(); });
         const save = form.querySelector('[type="submit"]');
         save.disabled = true;
         try {

@@ -40,7 +40,7 @@ class FleetService
             $status = in_array('Available', $statuses, true) ? 'Available' : (in_array('In Service', $statuses, true) ? 'In Service' : (in_array('Blocked', $statuses, true) ? 'Blocked' : 'Unavailable'));
             $companyRows[] = ['key' => 'company-' . $company['company_id'], 'id' => (int) $company['company_id'],
                 'name' => $company['company_name'], 'code' => $company['company_code'] ?: 'COMP-' . $company['company_id'],
-                'business_model' => 'Fleet Company', 'nif' => $company['nif'], 'iban' => null,
+                'business_model' => 'Fleet Company', 'nif' => $company['nif'], 'iban' => $company['iban'], 'manager_name' => $company['manager_name'],
                 'email' => $company['email'], 'phone' => $company['phone'],
                 'address' => $company['address'], 'status' => $status, 'vehicles' => array_values($vehicles),
                 'courier_count' => count($couriers)];

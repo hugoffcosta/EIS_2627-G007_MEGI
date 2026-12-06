@@ -7,6 +7,7 @@
  */
 
 require_once __DIR__ . '/Database.php';
+require_once __DIR__ . '/CourierDocumentDAL.php';
 
 class UserDAL
 {
@@ -25,7 +26,7 @@ class UserDAL
     public function findByEmail(string $email): ?array
     {
         $stmt = $this->db->prepare(
-            'SELECT user_id, username, email, password_hash, name, phone, nif, role, created_at, closed_at
+            'SELECT user_id, username, email, password_hash, name, phone, nif, role, created_at, closed_at, account_status
              FROM user
              WHERE email = ?'
         );
@@ -140,8 +141,8 @@ class UserDAL
     public function createUser(array $user): int
     {
         $stmt = $this->db->prepare(
-            'INSERT INTO user (username, email, password_hash, name, phone, nif, role)
-             VALUES (?, ?, ?, ?, ?, ?, ?)'
+            'INSERT INTO user (username, email, password_hash, name, phone, nif, role, account_status)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
         );
         $stmt->execute([
             $user['username'],
@@ -151,6 +152,7 @@ class UserDAL
             $user['phone'],
             $user['nif'],
             $user['role'],
+            $user['role'] === 'courier' ? 'pending' : 'active',
         ]);
         return (int) $this->db->lastInsertId();
     }
@@ -171,14 +173,20 @@ class UserDAL
             $profile['address'],
             $profile['postal_code'],
             $profile['iban'],
-            $profile['profile_photo'],         // os documentos podem ser null
-            $profile['iban_proof_doc'],
-            $profile['identity_doc'],
-            $profile['driving_license_doc'],
-            $profile['criminal_record_doc'],
-            $profile['company_certificate_doc'],
+            is_array($profile['profile_photo']) ? null : $profile['profile_photo'],         // os documentos podem ser null
+            is_array($profile['iban_proof_doc']) ? null : $profile['iban_proof_doc'],
+            is_array($profile['identity_doc']) ? null : $profile['identity_doc'],
+            is_array($profile['driving_license_doc']) ? null : $profile['driving_license_doc'],
+            is_array($profile['criminal_record_doc']) ? null : $profile['criminal_record_doc'],
+            is_array($profile['company_certificate_doc']) ? null : $profile['company_certificate_doc'],
         ]);
-        return (int) $this->db->lastInsertId();
+        $courierId=(int)$this->db->lastInsertId();$documents=new CourierDocumentDAL();
+        foreach(CourierDocumentDAL::COLUMNS as $column){
+            if(!is_array($profile[$column]??null))continue;
+            $url=$documents->store($courierId,$column,$profile[$column]);
+            $q=$this->db->prepare("UPDATE courier_profile SET `$column`=? WHERE courier_id=?");$q->execute([$url,$courierId]);
+        }
+        return $courierId;
     }
 
     /**
@@ -243,7 +251,7 @@ class UserDAL
              FROM courier_profile cp
              JOIN user u ON u.user_id = cp.user_id
              LEFT JOIN company c ON c.company_id = cp.company_id
-             WHERE cp.approval_status = 'pending'
+             WHERE cp.approval_status = 'pending' AND cp.removed_at IS NULL AND u.closed_at IS NULL
              ORDER BY u.created_at"
         )->fetchAll();
     }
@@ -260,10 +268,13 @@ class UserDAL
     /** Aprova ou rejeita um estafeta que ainda está pendente. Devolve true se mudou. */
     public function setCourierApprovalStatus(int $courierId, string $status, int $staffId): bool
     {
+        $guard=$this->db->prepare("SELECT cp.courier_id FROM courier_profile cp JOIN user u ON u.user_id=cp.user_id
+            WHERE cp.courier_id=? AND cp.approval_status='pending' AND cp.removed_at IS NULL AND u.closed_at IS NULL FOR UPDATE");
+        $guard->execute([$courierId]);if(!$guard->fetchColumn())return false;
         $stmt = $this->db->prepare(
             "UPDATE courier_profile
              SET approval_status = ?, approved_at = ?, staff_id = ?
-             WHERE courier_id = ? AND approval_status = 'pending'"
+             WHERE courier_id = ? AND approval_status = 'pending' AND removed_at IS NULL "
         );
         $stmt->execute([$status, $status === 'approved' ? date('Y-m-d H:i:s') : null, $staffId, $courierId]);
         return $stmt->rowCount() > 0;

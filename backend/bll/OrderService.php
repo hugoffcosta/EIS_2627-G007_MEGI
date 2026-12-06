@@ -313,6 +313,11 @@ class OrderService
         }
         Database::beginTransaction();
         try {
+            $db=Database::getConnection();
+            $guard=$db->prepare('SELECT courier_id FROM courier_profile WHERE courier_id=? FOR UPDATE');$guard->execute([$courierId]);
+            $guard=$db->prepare('SELECT closed_at FROM user WHERE user_id=? FOR UPDATE');$guard->execute([(int)$session['user_id']]);
+            if($guard->fetchColumn()!==null)throw new DomainException('This courier account has been deactivated.');
+
             $order = $this->orders->lockOrder($orderId);
             if (!$order || $order['order_status'] !== 'paid') {
                 throw new DomainException('This order is no longer available.');

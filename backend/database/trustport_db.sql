@@ -712,3 +712,62 @@ UPDATE orders SET courier_phase=CASE order_status
  WHEN 'assigned' THEN 'initiated' WHEN 'in_transit' THEN 'in_transit'
  WHEN 'delivered' THEN 'completed' END
 WHERE courier_phase IS NULL AND order_status IN ('assigned','in_transit','delivered');
+
+-- Persistent personal profile fields for every account type.
+ALTER TABLE courier_profile ADD COLUMN IF NOT EXISTS city VARCHAR(100) NULL;
+ALTER TABLE client_profile ADD COLUMN IF NOT EXISTS city VARCHAR(100) NULL;
+ALTER TABLE client_profile ADD COLUMN IF NOT EXISTS iban VARCHAR(34) NULL;
+ALTER TABLE staff_profile ADD COLUMN IF NOT EXISTS city VARCHAR(100) NULL;
+ALTER TABLE staff_profile ADD COLUMN IF NOT EXISTS address VARCHAR(255) NULL;
+ALTER TABLE staff_profile ADD COLUMN IF NOT EXISTS postal_code VARCHAR(10) NULL;
+ALTER TABLE admin_profile ADD COLUMN IF NOT EXISTS city VARCHAR(100) NULL;
+ALTER TABLE admin_profile ADD COLUMN IF NOT EXISTS address VARCHAR(255) NULL;
+ALTER TABLE admin_profile ADD COLUMN IF NOT EXISTS postal_code VARCHAR(10) NULL;
+ALTER TABLE admin_profile ADD COLUMN IF NOT EXISTS iban VARCHAR(34) NULL;
+ALTER TABLE company ADD COLUMN IF NOT EXISTS city VARCHAR(100) NULL;
+ALTER TABLE company ADD COLUMN IF NOT EXISTS iban VARCHAR(34) NULL;
+ALTER TABLE company ADD COLUMN IF NOT EXISTS postal_code VARCHAR(10) NULL;
+ALTER TABLE company ADD COLUMN IF NOT EXISTS manager_name VARCHAR(100) NULL;
+
+ALTER TABLE courier_profile ADD COLUMN IF NOT EXISTS photo_content MEDIUMBLOB NULL;
+ALTER TABLE courier_profile ADD COLUMN IF NOT EXISTS photo_mime VARCHAR(100) NULL;
+
+-- Company removal lifecycle; relationships and delivery history are retained.
+ALTER TABLE courier_profile ADD COLUMN IF NOT EXISTS removed_at DATETIME NULL;
+ALTER TABLE courier_profile ADD COLUMN IF NOT EXISTS removal_reason VARCHAR(1000) NULL;
+
+-- Account state mirrors courier approval, independently of the immutable user role.
+ALTER TABLE user ADD COLUMN IF NOT EXISTS account_status ENUM('pending','active','inactive','rejected') NOT NULL DEFAULT 'active';
+UPDATE user u LEFT JOIN courier_profile cp ON cp.user_id=u.user_id
+SET u.account_status=CASE WHEN u.closed_at IS NOT NULL THEN 'inactive'
+ WHEN u.role='courier' AND cp.approval_status='pending' THEN 'pending'
+ WHEN u.role='courier' AND cp.approval_status='rejected' THEN 'rejected' ELSE 'active' END;
+DELIMITER //
+CREATE OR REPLACE TRIGGER courier_account_state_insert AFTER INSERT ON courier_profile FOR EACH ROW
+BEGIN
+ UPDATE user SET account_status=CASE WHEN closed_at IS NOT NULL OR NEW.removed_at IS NOT NULL THEN 'inactive' WHEN NEW.approval_status='approved' THEN 'active' ELSE NEW.approval_status END WHERE user_id=NEW.user_id;
+END//
+CREATE OR REPLACE TRIGGER courier_account_state_update AFTER UPDATE ON courier_profile FOR EACH ROW
+BEGIN
+ UPDATE user SET account_status=CASE WHEN closed_at IS NOT NULL OR NEW.removed_at IS NOT NULL THEN 'inactive' WHEN NEW.approval_status='approved' THEN 'active' ELSE NEW.approval_status END WHERE user_id=NEW.user_id;
+END//
+CREATE OR REPLACE TRIGGER user_account_state_before_update BEFORE UPDATE ON user FOR EACH ROW
+BEGIN
+ IF NEW.closed_at IS NOT NULL THEN SET NEW.account_status='inactive'; END IF;
+END//
+DELIMITER ;
+
+-- Complete courier validation documents: one binary value per document, no disk uploads.
+CREATE TABLE IF NOT EXISTS courier_document (
+ document_id INT AUTO_INCREMENT PRIMARY KEY,
+ courier_id INT NOT NULL,
+ document_kind ENUM('profile_photo','iban_proof_doc','identity_doc','driving_license_doc','criminal_record_doc','company_certificate_doc') NOT NULL,
+ file_name VARCHAR(255) NOT NULL,
+ mime_type VARCHAR(100) NOT NULL,
+ file_size INT UNSIGNED NOT NULL,
+ sha256 CHAR(64) NOT NULL,
+ content LONGBLOB NOT NULL,
+ created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ INDEX(courier_id,document_kind),
+ FOREIGN KEY(courier_id) REFERENCES courier_profile(courier_id)
+) ENGINE=InnoDB;

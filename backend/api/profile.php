@@ -12,6 +12,7 @@
 require_once __DIR__ . '/../bll/ProfileService.php';
 
 header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: private, no-store');
 
 /** Envia uma resposta JSON com o código HTTP indicado e termina. */
 function respond(int $status, array $body): void
@@ -23,9 +24,15 @@ function respond(int $status, array $body): void
 
 $method  = $_SERVER['REQUEST_METHOD'];
 $action  = $_GET['action'] ?? '';
-$service = new ProfileService();
 
 try {
+    $service = new ProfileService();
+    if ($method==='GET' && $action==='photo'){
+        $photo=$service->photo();if(empty($photo['content']))respond(404,['ok'=>false,'error'=>'Profile photo not found.']);
+        header('Content-Type: '.$photo['mime']);header('X-Content-Type-Options: nosniff');echo $photo['content'];exit;
+    }
+    if ($method==='POST' && $action==='photo')respond(200,['ok'=>true,'profile'=>$service->uploadPhoto($_FILES['photo']??[])]);
+
     if ($method === 'GET' && $action === 'me') {
         respond(200, ['ok' => true, 'profile' => $service->getMine()]);
     }

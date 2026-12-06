@@ -1,3 +1,22 @@
+// Database-backed profile helpers; no personal data is saved in browser storage.
+window.profileRequest=async function(action,data){
+    const response=await fetch('backend/api/profile.php?action='+action,{cache:'no-store',...(data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{})});
+    const result=await response.json();if(!response.ok||!result.ok)throw Error(result.error||'Could not load or save your profile.');return result;
+};
+window.addProfileFields=function(form,fields){
+    const container=form.querySelector('.form-grid')||form;
+    for(const [name,label,type='text'] of fields){
+        if(form.querySelector('[name="'+name+'"]')||form.querySelector('[data-profile-extra="'+name+'"]'))continue;
+        const group=document.createElement('div');group.className='form-group';
+        const caption=document.createElement('label'),input=document.createElement('input');
+        input.id=form.id+'-'+name;input.name=name;input.type=type;input.dataset.profileExtra=name;caption.htmlFor=input.id;caption.textContent=label;
+        if(type==='password')input.autocomplete=name==='current_password'?'current-password':'new-password';
+        group.append(caption,input);container.append(group);
+    }
+};
+window.profileExtraData=form=>Object.fromEntries(Array.from(form.querySelectorAll('[data-profile-extra]')).map(input=>[input.name,input.value]));
+window.fillProfileExtras=function(form,profile){for(const input of form.querySelectorAll('[data-profile-extra]'))input.value=input.type==='password'?'':profile[input.name]||'';};
+
 document.documentElement.style.visibility = 'hidden';
 fetch('backend/api/auth.php?action=me')
   .then(response => response.json())
@@ -13,14 +32,11 @@ fetch('backend/api/auth.php?action=me')
   'use strict';
   const ORDER_KEY='cms.client.orders.v1';
   const RATING_KEY='cms.client.courier-ratings.v1';
-  const PROFILE_KEY='cms.client.profile.v1';
   const SESSION_KEY='cms.client.session.v1';
   const $=id=>document.getElementById(id);
   const readJSON=(key,fallback)=>{try{const data=JSON.parse(localStorage.getItem(key));return data??fallback;}catch{return fallback;}};
   const safeWrite=(key,value)=>{try{localStorage.setItem(key,JSON.stringify(value));return true;}catch{return false;}};
-  const defaultProfile={name:'Sofia Martins',email:'sofia.martins@example.com',phone:'912345678',type:'Individual',address:'Rua das Flores, 123',postal:'4000-123',city:'Porto',company:'',notifications:true};
-  let profile={...defaultProfile,...readJSON(PROFILE_KEY,{})};
-  try{const sess=JSON.parse(sessionStorage.getItem(SESSION_KEY)||'null');if(sess && sess.email && sess.email.toLowerCase()!==profile.email.toLowerCase())profile={...defaultProfile,name:sess.name||sess.email.split('@')[0],email:sess.email};}catch{}
+  let profile={name:'',email:'',phone:'',type:'',address:'',postal:'',city:'',company:''};
   const allOrders=()=>{const rows=readJSON(ORDER_KEY,[]);return Array.isArray(rows)?rows.filter(o=>o&&typeof o.id==='string'):[];};
   // Sprint 2: as encomendas vêm da base de dados (backend/api/orders.php?action=mine)
   let serverOrders=[],ordersLoading=false,detailOrderId=null;
@@ -298,10 +314,20 @@ fetch('backend/api/auth.php?action=me')
   const profileFields={'profile-name':'name','profile-email':'email','profile-phone':'phone','profile-address':'address','profile-postal':'postal','profile-city':'city'};
   function fillProfile(){Object.entries(profileFields).forEach(([id,key])=>$(id).value=profile[key]||'');}
   fillProfile();
-  $('client-profile-form').addEventListener('submit',e=>{e.preventDefault();const feedback=$('profile-feedback');feedback.textContent='';for(const el of $('client-profile-form').querySelectorAll('input')){if(el.required || el.value)if(!checkControl(el)){feedback.textContent='Please check your contact details.';return;}}const updated={...profile};Object.entries(profileFields).forEach(([id,key])=>updated[key]=$(id).value.trim());if(!safeWrite(PROFILE_KEY,updated)){feedback.textContent='Unable to save your profile in this browser.';return;}const oldEmail=profile.email;profile=updated;
-    if(oldEmail.toLowerCase()!==updated.email.toLowerCase()){const records=allOrders();records.filter(o=>o.ownerEmail?.toLowerCase()===oldEmail.toLowerCase()).forEach(o=>o.ownerEmail=updated.email);safeWrite(ORDER_KEY,records);}
-    try{sessionStorage.setItem(SESSION_KEY,JSON.stringify({email:updated.email,name:updated.name}));}catch{}
-    updateUser();renderAll();feedback.style.color='var(--green)';feedback.textContent='Profile saved in this browser.';notify('Profile updated','Your contact information has been updated.');});
+  const profileForm=$('client-profile-form');
+  addProfileFields(profileForm,[['nif','NIF'],['iban','IBAN'],['company_name','Company (business clients)'],['current_password','Current password','password'],['new_password','New password','password'],['confirm_password','Confirm password','password']]);
+  function applyProfile(value){profile={...value,postal:value.postal_code||'',company:value.company_name||'',type:value.client_type};fillProfile();fillProfileExtras(profileForm,value);updateUser();}
+  async function loadProfile(){try{const data=await profileRequest('me');applyProfile(data.profile);}catch(error){$('profile-feedback').textContent=error.message;}}
+  profileForm.addEventListener('submit',async e=>{
+    e.preventDefault();const feedback=$('profile-feedback');feedback.textContent='';
+    for(const input of profileForm.querySelectorAll('input'))if((input.required||input.value)&&!checkControl(input)){feedback.textContent='Please check your details.';return;}
+    const payload={...profileExtraData(profileForm)};Object.entries(profileFields).forEach(([id,key])=>payload[key]=$(id).value.trim());
+    const save=profileForm.querySelector('[type="submit"]');save.disabled=true;
+    try{const data=await profileRequest('update',payload);applyProfile(data.profile);renderAll();feedback.textContent='Profile saved to the database.';}
+    catch(error){feedback.textContent=error.message;}finally{save.disabled=false;}
+  });
+  loadProfile();
+  addEventListener('hashchange',()=>{if(location.hash==='#profile')loadProfile();});
   function onExternalUpdate(){loadOrders();}
   addEventListener('storage',event=>{if(event.key===ORDER_KEY)onExternalUpdate();});
   addEventListener('pageshow',onExternalUpdate);

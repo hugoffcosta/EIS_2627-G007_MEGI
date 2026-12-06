@@ -125,8 +125,8 @@ class VehicleDAL
              LEFT JOIN courier_profile cp ON cp.courier_id = cv.courier_id
              LEFT JOIN user u             ON u.user_id = cp.user_id
              WHERE v.approval_status = 'pending' AND v.deleted_at IS NULL
-               AND ( (v.company_id IS NOT NULL AND c.approval_status = 'approved')
-                  OR (v.company_id IS NULL AND cp.approval_status = 'approved') )
+               AND ( (v.company_id IS NOT NULL AND c.approval_status = 'approved' AND c.closed_at IS NULL)
+                  OR (v.company_id IS NULL AND cp.approval_status = 'approved' AND cp.removed_at IS NULL AND u.closed_at IS NULL AND u.account_status='active') )
              ORDER BY v.created_at"
         )->fetchAll();
     }
