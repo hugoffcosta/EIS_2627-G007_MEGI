@@ -289,6 +289,12 @@ CREATE TABLE proof_of_delivery (
     order_id      INT NOT NULL UNIQUE,
     photo         VARCHAR(255),
     signature     VARCHAR(255),
+    photo_content LONGBLOB NULL,
+    photo_mime VARCHAR(100) NULL,
+    signature_content LONGBLOB NULL,
+    signature_mime VARCHAR(100) NULL,
+    pickup_point_name VARCHAR(160) NULL,
+    pickup_point_reason VARCHAR(1000) NULL,
     submitted_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (order_id) REFERENCES orders(order_id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
@@ -592,3 +598,117 @@ END//
 DELIMITER ;
 CALL migrate_vehicle_documents_to_blob();
 DROP PROCEDURE migrate_vehicle_documents_to_blob;
+
+-- 16. Persistent staff archives and processed courier payouts (safe on existing data).
+ALTER TABLE user ADD COLUMN IF NOT EXISTS closed_at DATETIME NULL, ADD COLUMN IF NOT EXISTS closure_reason VARCHAR(1000) NULL;
+ALTER TABLE company ADD COLUMN IF NOT EXISTS closed_at DATETIME NULL, ADD COLUMN IF NOT EXISTS closure_reason VARCHAR(1000) NULL, ADD COLUMN IF NOT EXISTS rejected_at DATETIME NULL, ADD COLUMN IF NOT EXISTS rejection_reason VARCHAR(1000) NULL;
+ALTER TABLE courier_profile ADD COLUMN IF NOT EXISTS rejected_at DATETIME NULL, ADD COLUMN IF NOT EXISTS rejection_reason VARCHAR(1000) NULL;
+ALTER TABLE vehicle ADD COLUMN IF NOT EXISTS deleted_at DATETIME NULL, ADD COLUMN IF NOT EXISTS removal_reason VARCHAR(1000) NULL, ADD COLUMN IF NOT EXISTS rejected_at DATETIME NULL, ADD COLUMN IF NOT EXISTS rejection_reason VARCHAR(1000) NULL;
+CREATE TABLE IF NOT EXISTS courier_payout (
+ payout_id INT AUTO_INCREMENT PRIMARY KEY, courier_id INT NOT NULL, courier_name VARCHAR(100) NOT NULL,
+ period CHAR(7) NOT NULL, gross_cents BIGINT NOT NULL, fee_cents BIGINT NOT NULL, net_cents BIGINT NOT NULL,
+ processed_by INT NOT NULL, processed_at DATETIME NOT NULL, INDEX courier_period(courier_id,period)
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS courier_payout_order (
+ payout_id INT NOT NULL, order_id INT NOT NULL, submitted_at DATETIME NOT NULL,
+ service_type VARCHAR(30) NOT NULL, gross_cents BIGINT NOT NULL, fee_cents BIGINT NOT NULL, net_cents BIGINT NOT NULL,
+ PRIMARY KEY(payout_id,order_id), UNIQUE KEY one_payout_per_order(order_id),
+ FOREIGN KEY(payout_id) REFERENCES courier_payout(payout_id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+-- Snapshot identifiers have no FK to live accounts/orders: financial history survives deletion.
+CREATE TABLE IF NOT EXISTS archived_account (
+ archive_id INT AUTO_INCREMENT PRIMARY KEY, account_id INT NOT NULL, role VARCHAR(20) NOT NULL,
+ code VARCHAR(80) NOT NULL, name VARCHAR(150) NOT NULL, email VARCHAR(100), phone VARCHAR(20), nif VARCHAR(20), address VARCHAR(255),
+ archived_at DATETIME NOT NULL, reason VARCHAR(1000), UNIQUE KEY one_account_snapshot(role,account_id)
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS archived_vehicle (
+ archive_id INT AUTO_INCREMENT PRIMARY KEY, vehicle_id INT NOT NULL UNIQUE,
+ license_plate VARCHAR(20), brand VARCHAR(100), model VARCHAR(100), type_name VARCHAR(100),
+ owner_name VARCHAR(500), owner_code VARCHAR(500), archived_at DATETIME NOT NULL, reason VARCHAR(1000),
+ approval_status VARCHAR(30), operational_status VARCHAR(30)
+) ENGINE=InnoDB;
+DELIMITER //
+CREATE OR REPLACE TRIGGER archive_user_before_delete BEFORE DELETE ON user FOR EACH ROW
+BEGIN
+ IF OLD.role IN ('courier','client') THEN
+  INSERT INTO archived_account(account_id,role,code,name,email,phone,nif,address,archived_at,reason)
+  VALUES(OLD.user_id,OLD.role,IF(OLD.role='courier',CONCAT('COU-',COALESCE((SELECT courier_id FROM courier_profile WHERE user_id=OLD.user_id),OLD.user_id)),CONCAT('CLI-',COALESCE((SELECT client_id FROM client_profile WHERE user_id=OLD.user_id),OLD.user_id))),OLD.name,OLD.email,OLD.phone,OLD.nif,
+   IF(OLD.role='courier',(SELECT address FROM courier_profile WHERE user_id=OLD.user_id),(SELECT address FROM client_profile WHERE user_id=OLD.user_id)),COALESCE(OLD.closed_at,NOW()),COALESCE(OLD.closure_reason,'Account deleted'))
+  ON DUPLICATE KEY UPDATE account_id=VALUES(account_id);
+ END IF;
+END//
+CREATE OR REPLACE TRIGGER archive_company_before_delete BEFORE DELETE ON company FOR EACH ROW
+BEGIN
+ INSERT INTO archived_account(account_id,role,code,name,email,phone,nif,address,archived_at,reason)
+ VALUES(OLD.company_id,'company',COALESCE(OLD.company_code,CONCAT('COMP-',OLD.company_id)),OLD.company_name,OLD.email,OLD.phone,OLD.nif_company,OLD.address,COALESCE(OLD.closed_at,NOW()),COALESCE(OLD.closure_reason,'Account deleted'))
+ ON DUPLICATE KEY UPDATE account_id=VALUES(account_id);
+END//
+CREATE OR REPLACE TRIGGER archive_vehicle_before_delete BEFORE DELETE ON vehicle FOR EACH ROW
+BEGIN
+ INSERT INTO archived_vehicle(vehicle_id,license_plate,brand,model,type_name,owner_name,owner_code,archived_at,reason,approval_status,operational_status)
+ VALUES(OLD.vehicle_id,OLD.license_plate,OLD.brand,OLD.model,OLD.type_name,
+  IF(OLD.company_id IS NOT NULL,(SELECT company_name FROM company WHERE company_id=OLD.company_id),(SELECT GROUP_CONCAT(DISTINCT u.name SEPARATOR ', ') FROM courier_vehicle cv JOIN courier_profile cp ON cp.courier_id=cv.courier_id JOIN user u ON u.user_id=cp.user_id WHERE cv.vehicle_id=OLD.vehicle_id)),
+  IF(OLD.company_id IS NOT NULL,CONCAT('COMP-',OLD.company_id),(SELECT GROUP_CONCAT(DISTINCT CONCAT('COU-',courier_id) SEPARATOR ', ') FROM courier_vehicle WHERE vehicle_id=OLD.vehicle_id)),
+  COALESCE(OLD.deleted_at,NOW()),COALESCE(OLD.removal_reason,'Vehicle deleted'),OLD.approval_status,OLD.operational_status)
+ ON DUPLICATE KEY UPDATE vehicle_id=VALUES(vehicle_id);
+END//
+CREATE OR REPLACE TRIGGER courier_rejection_timestamp BEFORE UPDATE ON courier_profile FOR EACH ROW
+BEGIN
+ IF NEW.approval_status='rejected' AND OLD.approval_status<>'rejected' THEN SET NEW.rejected_at=COALESCE(NEW.rejected_at,NOW()); END IF;
+END//
+CREATE OR REPLACE TRIGGER company_archive_timestamp BEFORE UPDATE ON company FOR EACH ROW
+BEGIN
+ IF NEW.approval_status='rejected' AND OLD.approval_status<>'rejected' THEN SET NEW.rejected_at=COALESCE(NEW.rejected_at,NOW()); END IF;
+END//
+CREATE OR REPLACE TRIGGER vehicle_archive_timestamp BEFORE UPDATE ON vehicle FOR EACH ROW
+BEGIN
+ IF NEW.approval_status='rejected' AND OLD.approval_status<>'rejected' THEN SET NEW.rejected_at=COALESCE(NEW.rejected_at,NOW()); END IF;
+ IF NEW.deleted_at IS NOT NULL THEN SET NEW.operational_status='inactive'; END IF;
+END//
+DELIMITER ;
+
+-- 17. Permanent inbound cashbook: receipt history survives account/order deletion.
+CREATE TABLE IF NOT EXISTS client_payment_archive (
+ payment_id INT PRIMARY KEY, order_id INT NOT NULL, client_id INT NOT NULL, client_name VARCHAR(150) NOT NULL,
+ client_company VARCHAR(150) NULL, payment_method VARCHAR(30) NOT NULL, payment_status VARCHAR(30) NOT NULL,
+ service_type VARCHAR(30) NOT NULL, transaction_reference VARCHAR(100), transaction_details VARCHAR(40), paid_at DATETIME NULL,
+ amount_cents BIGINT NOT NULL, courier_amount DECIMAL(12,2) NULL, comission_amount DECIMAL(12,2) NULL
+) ENGINE=InnoDB;
+DELIMITER //
+CREATE OR REPLACE TRIGGER archive_client_payment_insert AFTER INSERT ON payment FOR EACH ROW
+BEGIN
+ IF NEW.payment_status='approved' THEN
+  INSERT INTO client_payment_archive SELECT NEW.payment_id,o.order_id,o.client_id,u.name,cp.company_name,NEW.payment_method,NEW.payment_status,o.service_type,NEW.transaction_reference,NEW.transaction_details,NEW.paid_at,ROUND(COALESCE(NEW.courier_amount+NEW.comission_amount,IF(NEW.payment_type='rto',o.rto_fee,o.price))*100),NEW.courier_amount,NEW.comission_amount FROM orders o JOIN client_profile cp ON cp.client_id=o.client_id JOIN user u ON u.user_id=cp.user_id WHERE o.order_id=NEW.order_id;
+ END IF;
+END//
+CREATE OR REPLACE TRIGGER archive_client_payment_update AFTER UPDATE ON payment FOR EACH ROW
+BEGIN
+ IF NEW.payment_status='approved' OR EXISTS(SELECT 1 FROM client_payment_archive WHERE payment_id=NEW.payment_id) THEN
+  INSERT INTO client_payment_archive SELECT NEW.payment_id,o.order_id,o.client_id,u.name,cp.company_name,NEW.payment_method,NEW.payment_status,o.service_type,NEW.transaction_reference,NEW.transaction_details,NEW.paid_at,ROUND(COALESCE(NEW.courier_amount+NEW.comission_amount,IF(NEW.payment_type='rto',o.rto_fee,o.price))*100),NEW.courier_amount,NEW.comission_amount FROM orders o JOIN client_profile cp ON cp.client_id=o.client_id JOIN user u ON u.user_id=cp.user_id WHERE o.order_id=NEW.order_id
+  ON DUPLICATE KEY UPDATE payment_method=NEW.payment_method,payment_status=NEW.payment_status,transaction_reference=NEW.transaction_reference,transaction_details=NEW.transaction_details,paid_at=COALESCE(NEW.paid_at,paid_at),amount_cents=ROUND(COALESCE(NEW.courier_amount+NEW.comission_amount,amount_cents/100)*100),courier_amount=NEW.courier_amount,comission_amount=NEW.comission_amount;
+ END IF;
+END//
+DELIMITER ;
+INSERT IGNORE INTO client_payment_archive SELECT p.payment_id,o.order_id,o.client_id,u.name,cp.company_name,p.payment_method,p.payment_status,o.service_type,p.transaction_reference,p.transaction_details,p.paid_at,ROUND(COALESCE(p.courier_amount+p.comission_amount,IF(p.payment_type='rto',o.rto_fee,o.price))*100),p.courier_amount,p.comission_amount FROM payment p JOIN orders o ON o.order_id=p.order_id JOIN client_profile cp ON cp.client_id=o.client_id JOIN user u ON u.user_id=cp.user_id WHERE p.payment_status='approved';
+
+
+-- Courier status catalogue: shared by courier controls, validation and staff tracking.
+CREATE TABLE IF NOT EXISTS order_status_option (
+    code VARCHAR(30) PRIMARY KEY,
+    label VARCHAR(60) NOT NULL,
+    lifecycle_status VARCHAR(30) NOT NULL,
+    sort_order INT NOT NULL,
+    is_terminal TINYINT(1) NOT NULL DEFAULT 0
+) ENGINE=InnoDB;
+INSERT IGNORE INTO order_status_option (code,label,lifecycle_status,sort_order,is_terminal) VALUES
+('initiated','Initiated','assigned',0,0),
+('picked_up','Picked up','in_transit',1,0),
+('in_transit','In transit','in_transit',2,0),
+('delivery_day','Delivery day','in_transit',3,0),
+('completed','Completed','delivered',4,1),
+('cancelled','Cancelled','cancelled',5,1);
+-- Restore the explicit courier phase for legacy assignments without overwriting existing phases.
+UPDATE orders SET courier_phase=CASE order_status
+ WHEN 'assigned' THEN 'initiated' WHEN 'in_transit' THEN 'in_transit'
+ WHEN 'delivered' THEN 'completed' END
+WHERE courier_phase IS NULL AND order_status IN ('assigned','in_transit','delivered');

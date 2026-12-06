@@ -21,7 +21,7 @@ class CompanyDAL
     public function findByEmail(string $email): ?array
     {
         $stmt = $this->db->prepare(
-            'SELECT company_id, company_code, company_name, email, password_hash, approval_status
+            'SELECT company_id, company_code, company_name, email, password_hash, approval_status, closed_at
              FROM company
              WHERE email = ?'
         );

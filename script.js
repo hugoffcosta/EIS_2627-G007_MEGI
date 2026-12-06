@@ -23,6 +23,8 @@ document.addEventListener('click', async event => {
 let mapInitialized = false;
 
 function switchMainView(viewId, element) {
+    if(viewId === 'view-payments')window.refreshStaffPayments?.();
+    if(viewId === 'view-archive')window.refreshStaffArchive?.();
     document.querySelectorAll('.view-section').forEach(el => el.classList.remove('active'));
     document.querySelectorAll('.sidebar .menu-item').forEach(el => el.classList.remove('active'));
     
@@ -31,7 +33,8 @@ function switchMainView(viewId, element) {
 
     const sosBanner = document.getElementById('global-sos-banner');
     if(viewId === 'view-operations') {
-        sosBanner.style.display = 'block';
+        if(window.staffOperationsBanner)window.staffOperationsBanner();else sosBanner.style.display='none';
+        window.refreshStaffOperations?.();
         if(!mapInitialized && typeof L !== 'undefined') {
             setTimeout(() => { initLeafletMap(); mapInitialized = true; }, 100);
         }
@@ -55,6 +58,7 @@ function toggleDetails(id) {
 
 // --- 3. GLOBAL TABLE SEARCH ---
 function filterTable(inputId, tbodyId) {
+    if(window.filterStaffArchive&&['tbody-orders','tbody-profiles','tbody-fleet-arch'].includes(tbodyId)){window.filterStaffArchive();return;}
     let input = document.getElementById(inputId);
     if(!input) return;
     let filter = input.value.toLowerCase();
@@ -154,6 +158,7 @@ function filterTablePayments(btnElement, filterValue) {
             }
         }
     });
+    filterTableSearchFin('search-pay-live', 'tbody-pay-live');
 }
 
 function filterTableSearchFin(inputId, tbodyId) {
@@ -171,13 +176,15 @@ function filterTableSearchFin(inputId, tbodyId) {
         let fullText = row.textContent.toLowerCase() + (detailsRow ? detailsRow.textContent.toLowerCase() : "");
         let type = row.getAttribute('data-type');
         
-        if (type === currentFilter && fullText.includes(filter)) {
+        const month = document.getElementById('staff-payment-month')?.value || 'all';
+        if (type === currentFilter && fullText.includes(filter) && (month === 'all' || row.dataset.paymentMonth === month)) {
             row.style.display = '';
         } else {
             row.style.display = 'none';
             if (detailsRow) detailsRow.classList.remove('active');
         }
     });
+    window.staffPaymentEmpty?.();
 }
 
 // Archive Payments Tab Logic
@@ -210,9 +217,11 @@ function filterTableArchivePayments(btnElement, filterValue) {
             }
         }
     });
+    window.filterStaffArchive?.();
 }
 
 function filterTableSearchFinArch(inputId, tbodyId) {
+    if(window.filterStaffArchive){window.filterStaffArchive();return;}
     let input = document.getElementById(inputId);
     let filter = input.value.toLowerCase();
     let tbody = document.getElementById(tbodyId);
@@ -630,7 +639,7 @@ function toggleDetailsMap(id, lat1, lon1, lat2, lon2, originName, destName) {
         const empty=body.querySelector('[data-fleet-empty]');if(empty)empty.hidden=visible>0;
     };
     function render(data){
-        const opened=body.querySelector('.details-row.active')?.id,fragment=document.createDocumentFragment();
+        const opened=body.querySelector('.details-row.active')?.id,openDocuments=new Set(Array.from(body.querySelectorAll('.staff-fleet-document-list')).filter(element=>!element.hidden).map(element=>element.id)),fragment=document.createDocumentFragment();
         for(const entry of data.rows){
             const row=node('tr',null,'main-row'+(entry.status==='Blocked'?' row-sos':'')),details=node('tr',null,'details-row');
             row.dataset.type=entry.business_model;row.dataset.status=entry.status;details.id='live-fleet-'+entry.key;
@@ -640,20 +649,51 @@ function toggleDetailsMap(id, lat1, lon1, lat2, lon2, originName, destName) {
             const model=node('td');model.append(badge(entry.business_model,entry.business_model==='Fleet Company'?'type-company':entry.business_model==='Affiliate'?'type-affiliate':'type-independent'));
             const count=node('td',entry.vehicles.length+' Vehicle(s) Registered'+(entry.business_model==='Affiliate'?' · Company fleet':''));const status=node('td');status.append(badge(entry.status,statusClass(entry.status)));row.append(first,name,model,count,status);
             row.addEventListener('click',()=>{toggleDetails(details.id);body.querySelectorAll('.main-row button').forEach(button=>button.setAttribute('aria-expanded',String(document.getElementById(button.getAttribute('aria-controls')).classList.contains('active'))));});
-            const cell=node('td');cell.colSpan=5;const panel=node('div',null,'details-content staff-fleet-details');
-            for(const [label,value] of [['Email',entry.email],['Phone',entry.phone],['Address',entry.address],['Company',entry.company_name],['Approved couriers',entry.courier_count]])if(value!=null&&value!==''){const line=node('p');line.append(node('strong',label+': '),document.createTextNode(String(value)));panel.append(line);}
-            panel.append(node('h4','Registered vehicles'));
-            if(!entry.vehicles.length)panel.append(node('p','No registered vehicles.'));
+            const cell=node('td');cell.colSpan=5;cell.style.padding='0';
+            const panel=node('div',null,'details-content staff-fleet-details');
+            const company=entry.business_model==='Fleet Company';
+            const left=node('div',null,'details-column staff-fleet-column'),right=node('div',null,'details-column staff-fleet-column');
+            left.append(node('h4',company?'Company Information':'Courier Information'));
+            const fields=[['NIF',entry.nif],['Name',entry.name]];
+            if(company)fields.push(['Company manager',entry.manager_name]);
+            fields.push(['Email',entry.email],['Phone',entry.phone],['Address',entry.address]);
+            if(entry.company_name)fields.push(['Company',entry.company_name]);
+            fields.push(['IBAN',entry.iban]);
+            for(const [label,value] of fields){const line=node('p');line.append(node('strong',label+': '),document.createTextNode(value==null||value===''?'Not recorded':String(value)));left.append(line);}
+            const contactActions=node('div',null,'staff-fleet-actions');
+            const message=node(entry.email?'a':'button',company?'Message Company Manager':'Message Courier','btn btn-message');
+            if(entry.email){message.href='mailto:'+encodeURIComponent(entry.email)+'?subject='+encodeURIComponent('TrustPort · '+entry.code);}else{message.type='button';message.disabled=true;message.title='No email recorded';}
+            contactActions.append(message);left.append(contactActions);
+            right.append(node('h4','Fleet & Validation Documentation'));
+            const vehicles=node('div',null,'staff-fleet-vehicles'),documents=node('div',null,'staff-fleet-document-list');
+            documents.id=details.id+'-documents';documents.hidden=!openDocuments.has(documents.id);
+            documents.append(node('h4','Vehicle Documents'));
+            let documentCount=0;
+            if(!entry.vehicles.length)vehicles.append(node('p','No active approved vehicles.'));
             for(const vehicle of entry.vehicles){
-                const item=node('div',null,'vehicle-row'),info=node('div');info.append(node('strong',[vehicle.brand,vehicle.model].filter(Boolean).join(' ')||vehicle.type_name));
-                info.append(node('p',vehicle.license_plate+' · VEH-'+vehicle.vehicle_id+' · '+vehicle.max_weight_kg+' kg / '+vehicle.max_vol_m3+' m³'));
-                info.append(node('p','Approval: '+vehicle.approval_status+' · Operational status: '+vehicle.operational_status));
+                const item=node('div',null,'vehicle-row'),info=node('div');
+                const title=([vehicle.brand,vehicle.model].filter(Boolean).join(' ')||vehicle.type_name)+(vehicle.year?' ('+vehicle.year+')':'');
+                info.append(node('strong',title));
+                info.append(node('p',(vehicle.max_weight_kg??'—')+' kg / '+(vehicle.max_vol_m3??'—')+' m³'));
+                const plate=node('p');plate.append(node('strong','Plate: '),document.createTextNode(vehicle.license_plate+' · VEH-'+vehicle.vehicle_id));info.append(plate);
+                const state=Number(vehicle.blocked)||vehicle.operational_status==='maintenance'?'Blocked':Number(vehicle.in_service)||vehicle.operational_status==='in_use'?'In Service':'Available';
+                const stateCell=node('div');stateCell.append(badge(state,statusClass(state)));item.append(info,stateCell);vehicles.append(item);
+                const group=node('div',null,'staff-fleet-document-group');group.append(node('strong',title+' · '+vehicle.license_plate+' · VEH-'+vehicle.vehicle_id));
+                let links=0;
                 for(const [label,path] of [['Registration',vehicle.registration_doc],['Insurance',vehicle.insurance_expiry_doc],['Inspection',vehicle.inspection_expiry_doc]]){
-                    if(typeof path!=='string'||!/^backend\/(?:api\/vehicle_document\.php\?|uploads\/)/.test(path))continue;
-                    const link=node('a',label+' document');link.href=path;link.target='_blank';link.rel='noopener';link.style.marginRight='16px';info.append(link);
+                    if(typeof path!=='string'||!/^backend\/api\/vehicle_document\.php\?/.test(path))continue;
+                    const link=node('a',label+' document');link.href=path;link.target='_blank';link.rel='noopener';group.append(link);links++;documentCount++;
                 }
-                item.append(info);panel.append(item);
+                if(!links)group.append(node('p','No documents recorded.'));
+                documents.append(group);
             }
+            right.append(vehicles);
+            const documentActions=node('div',null,'staff-fleet-actions'),viewDocuments=node('button','View Vehicle Documents','btn btn-view');
+            viewDocuments.type='button';viewDocuments.setAttribute('aria-controls',documents.id);viewDocuments.setAttribute('aria-expanded',String(!documents.hidden));
+            viewDocuments.addEventListener('click',()=>{documents.hidden=!documents.hidden;viewDocuments.setAttribute('aria-expanded',String(!documents.hidden));});
+            viewDocuments.disabled=!entry.vehicles.length;
+            if(!documentCount)viewDocuments.title='No documents recorded for these vehicles';
+            documentActions.append(viewDocuments);right.append(documentActions);panel.append(left,right,documents);
             cell.append(panel);details.append(cell);fragment.append(row,details);
         }
         const empty=node('tr');empty.dataset.fleetEmpty='';const cell=node('td','No matching approved companies or couriers.');cell.colSpan=5;empty.append(cell);fragment.append(empty);body.replaceChildren(fragment);
@@ -668,4 +708,240 @@ function toggleDetailsMap(id, lat1, lon1, lat2, lon2, originName, destName) {
     }
     load();setInterval(()=>{if(!document.hidden)load();},5000);
     window.addEventListener('focus',load);document.addEventListener('visibilitychange',()=>{if(!document.hidden)load();});
+})();
+// Operations tables retain the existing visual structure and read live SQL data.
+(() => {
+    const awaiting=document.getElementById('tbody-new-orders'),ongoing=document.getElementById('tbody-ongoing');
+    if(!awaiting||!ongoing)return;
+    const feedback=document.getElementById('staff-operations-feedback');
+    const node=(tag,text,cls)=>{const element=document.createElement(tag);if(text!=null)element.textContent=text;if(cls)element.className=cls;return element;};
+    const euro=value=>new Intl.NumberFormat('en-GB',{style:'currency',currency:'EUR'}).format(Number(value));
+    // SQL stores local Portugal times; format components without changing their timezone.
+    const localDate=value=>value?String(value).replace('T',' ').slice(0,16):'Not scheduled';
+    // Courier phase is the exact persisted code; lifecycle/payment states are separate.
+    const states={paid:'Awaiting Courier',assigned:'Picking Up',in_transit:'In Transit',failed:'Delivery Failed',rto:'Return to Origin'};
+    let loading=false,signature=null,sosCount=0,selectedMapKey=null;
+    function status(order,allocated){return allocated?(order.courier_phase||order.order_status):(order.courier_id?'Awaiting Vehicle':'Awaiting Courier');}
+    function line(column,label,value,coordinates=false){
+        const paragraph=node('p');paragraph.append(node('strong',label+': '),document.createTextNode(value==null||value===''?'Not provided':String(value)));
+        if(coordinates)paragraph.style.cssText='color:#64748b;font-size:11px;margin-top:-6px;';column.append(paragraph);return paragraph;
+    }
+    function column(title){const element=node('div',null,'details-column');element.append(node('h4',title));return element;}
+    function hasCoordinates(order){return ['origin_lat','origin_long','dest_lat','dest_long'].every(key=>order[key]!==null&&Number.isFinite(Number(order[key])));}
+    function mapKey(order){return JSON.stringify([order.order_id,order.origin_lat,order.origin_long,order.dest_lat,order.dest_long,!!order.incident_id]);}
+    function clearMap(){if(typeof map!=='undefined'&&map&&routeLayer){map.removeLayer(routeLayer);routeLayer=null;}selectedMapKey=null;}
+    function drawMap(order){
+        if(!hasCoordinates(order)){clearMap();return;}
+        if(!map){if(typeof L==='undefined')return;initLeafletMap();mapInitialized=true;}
+        const key=mapKey(order);if(selectedMapKey===key)return;clearMap();selectedMapKey=key;
+        const popup=(label,address)=>{const content=node('div');content.append(node('b',label+': '),document.createTextNode(address||'Not provided'));return content;};
+        const start=[Number(order.origin_lat),Number(order.origin_long)],end=[Number(order.dest_lat),Number(order.dest_long)];
+        const layer=L.featureGroup([L.marker(start).bindPopup(popup('Pickup Address',order.pickup_address)),L.marker(end).bindPopup(popup('Delivery Address',order.dropoff_address))]).addTo(map);routeLayer=layer;
+        map.invalidateSize();map.fitBounds(layer.getBounds(),{padding:[50,50]});
+        const color=order.incident_id?'#ef4444':'#3b82f6';
+        fetch(`https://router.project-osrm.org/route/v1/driving/${start[1]},${start[0]};${end[1]},${end[0]}?overview=full&geometries=geojson`)
+            .then(response=>response.json()).then(data=>{if(routeLayer!==layer)return;if(!data.routes?.[0]?.geometry?.coordinates)throw Error('Route unavailable');L.polyline(data.routes[0].geometry.coordinates.map(point=>[point[1],point[0]]),{color,weight:5}).addTo(layer);map.fitBounds(layer.getBounds(),{padding:[50,50]});})
+            .catch(()=>{if(routeLayer===layer)L.polyline([start,end],{color,weight:5,dashArray:'10, 10'}).addTo(layer);});
+    }
+    function rowPair(order,allocated,opened){
+        const row=node('tr',null,'main-row'+(order.incident_id?' row-sos':'')),details=node('tr',null,'details-row');details.id='staff-order-details-'+order.order_id;
+        if(opened===details.id)details.classList.add('active');
+        row.append(node('td','▼','icon-expand'));const id=node('td');id.append(node('strong','#ORD-'+order.order_id));row.append(id);
+        if(!allocated){
+            const regime=node('td');regime.append(node('span',order.service_type==='express'?'Express':'Standard','badge '+(order.service_type==='express'?'badge-express':'badge-standard')));row.append(regime);
+            const client=node('td',order.client_company||order.client_name);client.append(node('span','CLI-'+order.client_id,'client-id'));row.append(client);
+        }else{
+            const courier=node('td',order.courier_name||'Not assigned');courier.append(node('span','COU-'+order.courier_id,'client-id'));row.append(courier);
+            const affiliation=node('td');if(order.company_name){const name=node('strong','('+order.company_name+')');name.style.color='#0369a1';affiliation.append(name);}else affiliation.append(document.createTextNode('(Independent)'));
+            affiliation.append(node('span','VEH-'+order.vehicle_id,'client-id'));row.append(affiliation);
+        }
+        const state=node('td');state.append(node('span',status(order,allocated),'badge '+(order.incident_id?'status-sos':allocated?'status-transit':'status-new')));row.append(state);
+        row.addEventListener('click',()=>{toggleDetails(details.id);if(allocated&&details.classList.contains('active'))drawMap(order);else if(allocated)clearMap();});
+        const cell=node('td');cell.colSpan=5;cell.style.padding='0';const content=node('div',null,'details-content'+(order.incident_id?' sos-content':''));
+        const delivery=column('Delivery Data');line(delivery,'Pickup Address',order.pickup_address);line(delivery,'Pickup Coordinates',order.origin_lat+', '+order.origin_long,true);line(delivery,'Delivery Address',order.dropoff_address);line(delivery,'Delivery Coordinates',order.dest_lat+', '+order.dest_long,true);
+        line(delivery,'Route ID',order.route_id?'RT-'+order.route_id:'Not assigned');line(delivery,'Scheduled Pickup',localDate(order.pickup_at));line(delivery,'Target Date',localDate(order.expected_delivery_time));
+        if(allocated)line(delivery,'Client',(order.client_company||order.client_name)+' - CLI-'+order.client_id);
+        const cargo=column(allocated?'Cargo & Vehicle':'Cargo Specifications'),products=order.products||[];
+        line(cargo,'Category',[...new Set(products.map(product=>product.category))].join(', '));line(cargo,'Description',products.map(product=>product.quantity+'x / '+product.description+' / '+product.weight_kg+' kg / '+product.volume_m3+' m³').join('; '));
+        line(cargo,'Delivery Instructions',order.notes);
+        if(allocated)line(cargo,'Vehicle',[order.vehicle_type,order.vehicle_name,order.license_plate?'('+order.license_plate+')':''].filter(Boolean).join(' '));else line(cargo,'Client',(order.client_company||order.client_name)+' - CLI-'+order.client_id);
+        line(cargo,'Price',euro(order.price));content.append(delivery,cargo);
+        if(allocated){
+            const actions=column(order.incident_id?'Emergency Reallocation':'Operational Actions');actions.style.cssText=order.incident_id?'background-color:#fef2f2;padding:15px;border-radius:8px;border:1px solid #fca5a5;':'display:flex;flex-direction:column;';
+            if(order.incident_id){line(actions,'Incident',order.incident_type);line(actions,'Location',order.incident_lat+', '+order.incident_long);const description=node('p',order.incident_description);description.style.cssText='color:#b91c1c;font-weight:bold;font-size:13px;margin-bottom:12px;';actions.append(description);
+                const select=node('select',null,'select-courier');select.style.borderColor='#fca5a5';select.disabled=true;select.append(node('option','Manual reallocation unavailable'));actions.append(select);
+                const button=node('button','Reallocate Immediately','btn btn-assign');button.type='button';button.style.backgroundColor='#ef4444';button.disabled=true;button.title='Manual reallocation is not implemented.';actions.append(button);
+            }else{const bottom=node('div');bottom.style.marginTop='auto';const guide=node('button','View Transport Guide','btn btn-view');guide.type='button';guide.style.marginBottom='0';guide.disabled=true;guide.title='No transport guide is stored for this order.';bottom.append(guide);actions.append(bottom);}
+            content.append(actions);
+        }
+        cell.append(content);details.append(cell);return [row,details];
+    }
+    function renderTable(body,orders,allocated){
+        const opened=body.querySelector('.details-row.active')?.id,fragment=document.createDocumentFragment();
+        for(const order of orders)fragment.append(...rowPair(order,allocated,opened));
+        if(!orders.length){const row=node('tr'),cell=node('td',allocated?'No ongoing orders.':'No paid orders awaiting allocation.');cell.colSpan=5;row.append(cell);fragment.append(row);}
+        body.replaceChildren(fragment);filterTable(allocated?'search-ongoing':'search-new-orders',body.id);
+    }
+    window.staffOperationsBanner=()=>{
+        const banner=document.getElementById('global-sos-banner');banner.style.display=document.getElementById('view-operations').classList.contains('active')&&sosCount?'block':'none';
+        banner.replaceChildren(node('strong','SYSTEM ALERT: '),document.createTextNode('There '+(sosCount===1?'is 1 order':'are '+sosCount+' orders')+' in SOS state awaiting Staff intervention. '));
+        const link=node('a','View on Tracking Map');link.href='#';link.style.cssText='color:white;text-decoration:underline;';link.addEventListener('click',event=>{event.preventDefault();document.getElementById('search-ongoing').focus();});banner.append(link,document.createTextNode('.'));
+    };
+    window.refreshStaffOperations=async()=>{
+        if(loading)return;loading=true;
+        try{const response=await fetch('backend/api/orders.php?action=staff_operations',{cache:'no-store'}),data=await response.json();if(!response.ok||!data.ok)throw Error(data.error||'Could not load operations.');const next=JSON.stringify([data.awaiting,data.ongoing]);
+            if(next!==signature){renderTable(awaiting,data.awaiting,false);renderTable(ongoing,data.ongoing,true);signature=next;const selected=data.ongoing.find(order=>document.getElementById('staff-order-details-'+order.order_id)?.classList.contains('active'));if(selected)drawMap(selected);else clearMap();}
+            sosCount=data.ongoing.filter(order=>order.incident_id).length;window.staffOperationsBanner();feedback.hidden=true;
+        }catch(error){feedback.textContent=error.message+' Displayed orders may be out of date.';feedback.hidden=false;}
+        finally{loading=false;}
+    };
+    window.refreshStaffOperations();setInterval(()=>{if(!document.hidden)window.refreshStaffOperations();},3000);
+    window.addEventListener('focus',window.refreshStaffOperations);document.addEventListener('visibilitychange',()=>{if(!document.hidden)window.refreshStaffOperations();});
+})();
+// Approved client payments, with the original inbound table and breakdown layout.
+(() => {
+    const body=document.getElementById('tbody-pay-live'),month=document.getElementById('staff-payment-month');
+    if(!body||!month)return;
+    const feedback=document.getElementById('staff-payments-feedback');
+    const node=(tag,text,cls)=>{const element=document.createElement(tag);if(text!=null)element.textContent=text;if(cls)element.className=cls;return element;};
+    const money=value=>value===null?'Not recorded':'€ '+Number(value).toFixed(2);
+    const period=payment=>payment.paid_at?String(payment.paid_at).slice(0,7):'unknown';
+    const regime=payment=>({standard:'Standard',express:'Express',same_day:'Same Day'}[payment.service_type]||payment.service_type);
+    const method=payment=>({card:'Card',mbway:'MB WAY',paypal:'PayPal',multibanco:'Multibanco'}[payment.payment_method]||payment.payment_method);
+    let payments=[],payouts=[],ledgers=[],loading=false,signature=null;
+    function detail(column,label,value,inline=false){const line=node('p');line.append(node('strong',label+': '),inline?node('span',value??'Not recorded','inline-id'):document.createTextNode(value??'Not recorded'));column.append(line);}
+    function column(title,style){const element=node('div',null,'details-column');element.style.cssText=style;element.append(node('h4',title));return element;}
+    function financial(column,label,value,total=false){const row=node('div',null,total?'financial-total':'financial-row');row.append(node('span',label),node('span',money(value)));column.append(row);}
+    function receipt(payment){
+        const text=['TrustPort — Payment Receipt','Transaction: TXN-IN-'+payment.payment_id,'Reference: '+(payment.transaction_reference||'Not recorded'),'Order: ORD-'+payment.order_id,'Client: '+(payment.client_company||payment.client_name),'Client ID: CLI-'+payment.client_id,'Date Processed: '+(payment.paid_at||'Not recorded'),'Method: '+method(payment),'Payment details: '+(payment.transaction_details||'Not recorded'),'Regime: '+regime(payment),'Courier allocation: '+money(payment.courier_amount),'TrustPort commission: '+money(payment.comission_amount),'Total Paid by Client: '+money(payment.amount),'Status: Paid'].join('\n');
+        const url=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'})),link=node('a');link.href=url;link.download='TrustPort-payment-'+payment.payment_id+'.txt';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    }
+    function paymentRows(payment,opened){
+        const row=node('tr',null,'main-row'),details=node('tr',null,'details-row');row.dataset.type='Inbound';row.dataset.paymentMonth=period(payment);row.dataset.liveInvoice='';details.dataset.liveInvoice='';details.id='live-payment-'+payment.payment_id;if(details.id===opened)details.classList.add('active');
+        row.append(node('td','▼','icon-expand'));const transaction=node('td');transaction.append(node('strong','#TXN-IN-'+payment.payment_id));row.append(transaction);
+        const client=node('td',payment.client_company||payment.client_name);client.append(node('span','CLI-'+payment.client_id,'client-id'));row.append(client);
+        const order=node('td');order.append(node('span','#ORD-'+payment.order_id,'client-id'));row.append(order);
+        const amount=node('td');const badge=node('span','Inbound','badge type-inbound');badge.style.marginTop='4px';amount.append(node('strong',money(payment.amount)),node('br'),badge);row.append(amount);
+        const status=node('td');status.append(node('span','Paid','badge status-paid'));row.append(status);row.addEventListener('click',()=>toggleDetails(details.id));
+        const cell=node('td');cell.colSpan=6;cell.style.padding='0';const content=node('div',null,'details-content');
+        const transactionDetails=column('Transaction Details','flex:1.2;');detail(transactionDetails,'Date Processed',payment.paid_at);detail(transactionDetails,'Method',method(payment));detail(transactionDetails,'Client ID','CLI-'+payment.client_id,true);detail(transactionDetails,'Regime',regime(payment));detail(transactionDetails,'Reference',payment.transaction_reference);if(payment.transaction_details)detail(transactionDetails,'Payment details',payment.transaction_details);
+        const breakdown=column('Financial Breakdown','flex:1.5;background-color:#f8fafc;padding:15px;border-radius:8px;border:1px solid #e2e8f0;');
+        financial(breakdown,payment.courier_amount===null?'Delivery Rate ('+regime(payment)+')':'Courier allocation ('+regime(payment)+')',payment.courier_amount===null?payment.amount:payment.courier_amount);financial(breakdown,'TrustPort commission',payment.comission_amount);financial(breakdown,'Total Paid by Client',payment.amount,true);
+        const actions=column('','flex:1;display:flex;flex-direction:column;justify-content:flex-end;');actions.replaceChildren();const download=node('button','Download Receipt','btn btn-view');download.type='button';download.addEventListener('click',()=>receipt(payment));actions.append(download);content.append(transactionDetails,breakdown,actions);cell.append(content);details.append(cell);return [row,details];
+    }
+    const cents=value=>money(value/100);
+    const monthName=value=>new Intl.DateTimeFormat('en-GB',{month:'long',year:'numeric',timeZone:'Europe/Lisbon'}).format(new Date(value+'-15T12:00:00Z'));
+    function exportRows(filename,rows){
+        const quote=value=>'"'+String(value??'').replace(/^[=+@-]/,"'$&").replace(/"/g,'""')+'"';
+        const url=URL.createObjectURL(new Blob(['\uFEFF'+rows.map(row=>row.map(quote).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'})),link=node('a');link.href=url;link.download=filename;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    }
+    function payoutRows(payout,opened){
+        const row=node('tr',null,'main-row'),details=node('tr',null,'details-row');row.dataset.type='Outbound';row.dataset.paymentMonth=payout.period;row.dataset.liveSettlement='';details.dataset.liveSettlement='';details.id='live-payout-'+payout.key;if(details.id===opened)details.classList.add('active');
+        row.append(node('td','▼','icon-expand'));const id=node('td');id.append(node('strong','#TXN-OUT-'+payout.key));row.append(id);
+        const courier=node('td',payout.courier_name);courier.append(node('span','COU-'+payout.courier_id,'client-id'));row.append(courier,node('td',payout.orders.length+' Order'+(payout.orders.length===1?'':'s')));
+        const amount=node('td'),badge=node('span','Outbound','badge type-outbound');badge.style.marginTop='4px';amount.append(node('strong',cents(payout.net_cents)),node('br'),badge);row.append(amount);const status=node('td');status.append(node('span',payout.status,'badge status-pending'));row.append(status);row.addEventListener('click',()=>toggleDetails(details.id));
+        const cell=node('td');cell.colSpan=6;cell.style.padding='0';const content=node('div',null,'details-content');
+        const info=column('Payout Details','flex:1.2;');detail(info,'Method','SEPA Transfer');detail(info,'Courier ID','COU-'+payout.courier_id,true);detail(info,'Period',monthName(payout.period));detail(info,'Related Orders',payout.orders.map(order=>'#ORD-'+order.order_id).join(', '),true);
+        const breakdown=column('Financial Breakdown','flex:1.5;background-color:#f8fafc;padding:15px;border-radius:8px;border:1px solid #e2e8f0;');financial(breakdown,'Deliveries Earned ('+payout.orders.length+')',payout.gross_cents/100);const fee=node('div',null,'financial-row');fee.style.color='#ef4444';fee.append(node('span','Platform Fee (20%)'),node('span','- '+cents(payout.fee_cents)));breakdown.append(fee);financial(breakdown,'Total to Transfer',payout.net_cents/100,true);
+        const actions=column('','flex:1;display:flex;flex-direction:column;justify-content:flex-end;');actions.replaceChildren();const process=node('button','Process Payment','btn btn-action');process.type='button';process.addEventListener('click',async()=>{
+            process.disabled=true;feedback.hidden=false;feedback.textContent='Recording payout…';
+            try{const response=await fetch('backend/api/orders.php?action=process_payout',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({courier_id:payout.courier_id,period:payout.period,expected_net_cents:payout.net_cents,order_ids:payout.orders.map(order=>order.order_id)})}),result=await response.json();if(!response.ok||!result.ok)throw Error(result.error||'Could not process payout.');signature=null;await window.refreshStaffPayments();await window.refreshStaffArchive?.();}
+            catch(error){feedback.textContent=error.message;feedback.hidden=false;}
+            finally{process.disabled=false;}
+        });
+        const statement=node('button','View Statement','btn btn-view');statement.type='button';statement.addEventListener('click',()=>exportRows('TrustPort-payout-'+payout.key+'.csv',[['Courier ID','Courier','Period','Order','e-POD Submitted','Gross EUR','Platform Fee EUR (20%)','Net EUR'],...payout.orders.map(order=>['COU-'+payout.courier_id,payout.courier_name,payout.period,'ORD-'+order.order_id,order.submitted_at,(order.gross_cents/100).toFixed(2),(order.fee_cents/100).toFixed(2),(order.net_cents/100).toFixed(2)])]));actions.append(process,statement);content.append(info,breakdown,actions);cell.append(content);details.append(cell);return [row,details];
+    }
+    function ledgerRows(ledger,opened){
+        const row=node('tr',null,'main-row'),details=node('tr',null,'details-row');row.dataset.type='Profit';row.dataset.paymentMonth=ledger.period;row.dataset.liveSettlement='';details.dataset.liveSettlement='';details.id='live-ledger-'+ledger.period;if(details.id===opened)details.classList.add('active');
+        row.append(node('td','▼','icon-expand'));const id=node('td');id.append(node('strong','#FEE-'+ledger.period+'-ALL'));row.append(id,node('td','TrustPort'));const orders=node('td');orders.append(node('span',ledger.order_count+' Completed Orders','client-id'));row.append(orders);
+        const amount=node('td'),badge=node('span','Platform Revenue','badge status-profit');badge.style.marginTop='4px';amount.append(node('strong',cents(ledger.fee_cents)),node('br'),badge);row.append(amount);const status=node('td');status.append(node('span','Accrued','badge status-paid'));row.append(status);row.addEventListener('click',()=>toggleDetails(details.id));
+        const cell=node('td');cell.colSpan=6;cell.style.padding='0';const content=node('div',null,'details-content profit-content'),info=column('Ledger Details','flex:1.2;');detail(info,'Aggregation Period',monthName(ledger.period)+' (Live)');detail(info,'Source','20% Commission on '+ledger.order_count+' Completed Orders with e-POD');
+        const breakdown=column('Profit Breakdown','flex:1.5;background-color:#f8fafc;padding:15px;border-radius:8px;border:1px solid #e2e8f0;');for(const courier of ledger.couriers)financial(breakdown,'Fee from '+courier.courier_name,courier.fee_cents/100);const total=node('div',null,'financial-profit');total.append(node('span','Net Platform Revenue'),node('span',cents(ledger.fee_cents)));breakdown.append(total);
+        const actions=column('','flex:1;display:flex;flex-direction:column;justify-content:flex-end;');actions.replaceChildren();const csv=node('button','Export CSV','btn btn-view');csv.type='button';csv.addEventListener('click',()=>exportRows('TrustPort-fees-'+ledger.period+'.csv',[['Period','Courier ID','Courier','Platform Fee EUR'],...ledger.couriers.map(courier=>[ledger.period,'COU-'+courier.courier_id,courier.courier_name,(courier.fee_cents/100).toFixed(2)])]));actions.append(csv);content.append(info,breakdown,actions);cell.append(content);details.append(cell);return [row,details];
+    }
+    function renderSettlements(){
+        const opened=body.querySelector('[data-live-settlement].active')?.id,fragment=document.createDocumentFragment();body.querySelectorAll('[data-live-settlement]').forEach(element=>element.remove());
+        for(const payout of payouts)fragment.append(...payoutRows(payout,opened));for(const ledger of ledgers)fragment.append(...ledgerRows(ledger,opened));body.append(fragment);
+    }
+    window.staffPaymentEmpty=()=>{
+        const active=document.querySelector('#view-payments .tab-btn-pill.active')?.dataset.filter;
+        for(const type of ['Inbound','Outbound','Profit']){const empty=body.querySelector(type==='Inbound'?'[data-live-invoice-empty]':'[data-live-settlement-empty="'+type+'"]');if(empty)empty.hidden=active!==type||[...body.querySelectorAll('.main-row[data-type="'+type+'"]')].some(row=>row.style.display!=='none');}
+    };
+    function metrics(){
+        const selected=payments.filter(payment=>month.value==='all'||period(payment)===month.value);
+        const revenue=selected.reduce((sum,payment)=>sum+Math.round(Number(payment.amount)*100),0)/100;
+        const value=document.getElementById('staff-payment-revenue'),parts=revenue.toFixed(2).split('.'),decimals=node('span','.'+parts[1]);decimals.style.fontSize='16px';value.replaceChildren(document.createTextNode('€ '+parts[0]),decimals);
+        const selectedPayouts=payouts.filter(payout=>month.value==='all'||payout.period===month.value);
+        for(const [id,key] of [['staff-payment-payouts','net_cents'],['staff-payment-fees','fee_cents']]){const source=id==='staff-payment-fees'?ledgers.filter(ledger=>month.value==='all'||ledger.period===month.value):selectedPayouts;const value=document.getElementById(id),parts=(source.reduce((sum,item)=>sum+item[key],0)/100).toFixed(2).split('.'),decimals=node('span','.'+parts[1]);decimals.style.fontSize='16px';value.replaceChildren(document.createTextNode('€ '+parts[0]),decimals);}
+        const count=document.getElementById('staff-payment-order-count');count.replaceChildren(document.createTextNode(ledgers.filter(ledger=>month.value==='all'||ledger.period===month.value).reduce((sum,ledger)=>sum+ledger.order_count,0)+' '),node('span',month.value==='all'?'All Months':'Selected Month','kpi-subtitle'));
+    }
+    function months(){
+        const selected=month.value||'all',periods=new Set([...payments.map(period),...payouts.map(payout=>payout.period)]);if(selected!=='all')periods.add(selected);const fragment=document.createDocumentFragment(),all=node('option','All months');all.value='all';fragment.append(all);
+        for(const value of [...periods].sort().reverse()){const label=value==='unknown'?'Date not recorded':new Intl.DateTimeFormat('en-GB',{month:'long',year:'numeric',timeZone:'Europe/Lisbon'}).format(new Date(value+'-15T12:00:00Z'));const option=node('option',label);option.value=value;fragment.append(option);}month.replaceChildren(fragment);month.value=selected;
+    }
+    function render(){
+        const opened=body.querySelector('[data-live-invoice].active')?.id,fragment=document.createDocumentFragment();
+        body.querySelectorAll('[data-live-invoice],[data-live-invoice-empty]').forEach(element=>element.remove());
+        for(const payment of payments)fragment.append(...paymentRows(payment,opened));const empty=node('tr');empty.dataset.liveInvoiceEmpty='';const cell=node('td','No approved client payments match this period or search.');cell.colSpan=6;empty.append(cell);fragment.append(empty);body.insertBefore(fragment,body.firstChild);
+        renderSettlements();months();metrics();filterTableSearchFin('search-pay-live','tbody-pay-live');
+    }
+    window.refreshStaffPayments=async()=>{
+        if(loading)return;loading=true;
+        try{const response=await fetch('backend/api/orders.php?action=staff_payments',{cache:'no-store'}),data=await response.json();if(!response.ok||!data.ok)throw Error(data.error||'Could not load payments.');const next=JSON.stringify([data.payments,data.payouts,data.ledgers]);if(next!==signature){payments=data.payments;payouts=data.payouts;ledgers=data.ledgers;signature=next;render();}feedback.hidden=true;}
+        catch(error){feedback.textContent=error.message+' Displayed payments may be out of date.';feedback.hidden=false;}
+        finally{loading=false;}
+    };
+    month.addEventListener('change',()=>{metrics();filterTableSearchFin('search-pay-live','tbody-pay-live');});
+    window.refreshStaffPayments();setInterval(()=>{if(!document.hidden)window.refreshStaffPayments();},3000);window.addEventListener('focus',window.refreshStaffPayments);document.addEventListener('visibilitychange',()=>{if(!document.hidden)window.refreshStaffPayments();});
+})();
+// Archive & Audit: all four tabs read server records; no illustrative rows.
+(() => {
+    const view=document.getElementById('view-archive');if(!view)return;
+    const feedback=document.getElementById('staff-archive-feedback');
+    const node=(tag,text,cls)=>{const element=document.createElement(tag);if(text!=null)element.textContent=text;if(cls)element.className=cls;return element;};
+    const money=value=>'€ '+Number(value).toFixed(2),stamp=value=>value||'Not recorded';
+    let loading=false,signature=null;
+    const badge=(text,cls)=>node('span',text,'badge '+cls);
+    function identity(name,code){const cell=node('td',name||'Not recorded');if(code)cell.append(node('span',code,'client-id'));return cell;}
+    function strong(text){const cell=node('td');cell.append(node('strong',text));return cell;}
+    function status(text,cls){const cell=node('td');cell.append(badge(text,cls));return cell;}
+    function column(title,values){const col=node('div',null,'details-column');col.append(node('h4',title));for(const [label,value] of values){const line=node('p');line.append(node('strong',label+': '),document.createTextNode(stamp(value)));col.append(line);}return col;}
+    function pair(key,date,cells,columns,type){
+        const row=node('tr',null,'main-row'),details=node('tr',null,'details-row');row.dataset.archiveDate=date?String(date).slice(0,10):'';if(type)row.dataset.type=type;
+        details.id='archive-'+key;row.append(node('td','▼','icon-expand'),...cells);row.addEventListener('click',()=>toggleDetails(details.id));
+        const cell=node('td');cell.colSpan=cells.length+1;cell.style.padding='0';const content=node('div',null,'details-content');content.append(...columns);cell.append(content);details.append(cell);return [row,details];
+    }
+    function download(filename,rows){const quote=value=>'"'+String(value??'').replace(/^[=+@-]/,"'$&").replace(/"/g,'""')+'"';const url=URL.createObjectURL(new Blob(['\uFEFF'+rows.map(row=>row.map(quote).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'})),link=node('a');link.href=url;link.download=filename;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+    function fill(id,records,count){const body=document.getElementById(id),opened=body.querySelector('.details-row.active')?.id,fragment=document.createDocumentFragment();for(const rows of records){if(rows[1].id===opened)rows[1].classList.add('active');fragment.append(...rows);}const empty=node('tr');empty.dataset.archiveEmpty='';const cell=node('td','No matching archived records.');cell.colSpan=count;empty.append(cell);fragment.append(empty);body.replaceChildren(fragment);}
+    window.filterStaffArchive=()=>{
+        const start=document.getElementById('archive-date-start').value,end=document.getElementById('archive-date-end').value;
+        for(const [id,search] of [['tbody-orders','search-orders'],['tbody-profiles','search-profiles'],['tbody-fleet-arch','search-fleet-arch'],['tbody-payments-archive','search-payments-arch']]){
+            const body=document.getElementById(id),query=document.getElementById(search).value.toLowerCase(),type=view.querySelector('.tab-btn-fin.active')?.dataset.filter||'Inbound';let visible=0;
+            body.querySelectorAll('.main-row').forEach(row=>{const details=row.nextElementSibling,date=row.dataset.archiveDate,match=(!start||(date&&date>=start))&&(!end||(date&&date<=end))&&(row.textContent+details.textContent).toLowerCase().includes(query)&&(id!=='tbody-payments-archive'||row.dataset.type===type);row.style.display=match?'':'none';if(!match)details.classList.remove('active');else visible++;});
+            const empty=body.querySelector('[data-archive-empty]');if(empty)empty.hidden=visible>0;
+        }
+    };
+    function render(data){
+        fill('tbody-orders',data.completed.map(order=>{
+            const audit=column('Audit & Billing',[['e-POD Submitted',order.archive_date]]);
+            for(const [kind,exists] of [['photo',order.has_photo],['signature',order.has_signature]])if(Number(exists)){const link=node('a',kind==='photo'?'e-POD (Delivery Photo)':'e-POD (Digital Signature)','btn btn-view');link.href='backend/api/orders.php?action=pod_image&order_id='+order.order_id+'&kind='+kind;link.target='_blank';link.rel='noopener';audit.append(link);}
+            if(!Number(order.has_photo)&&!Number(order.has_signature))audit.append(node('p','Legacy e-POD record stored; original image unavailable.'));
+            return pair('order-'+order.order_id,order.archive_date,[strong('#ORD-'+order.order_id),node('td',stamp(order.archive_date)),identity(order.courier_name,order.courier_id?'COU-'+order.courier_id:null),node('td',money(order.price)),status('Delivered','status-ok')],[column('Delivery Data',[['Pickup Address',order.pickup_address],['Delivery Address',order.dropoff_address],['Route ID',order.route_id?'RT-'+order.route_id:null],['Client',order.client_name+' · CLI-'+order.client_id]]),column('Execution',[['Vehicle Used',[order.vehicle_name,order.license_plate].filter(Boolean).join(' · ')],['Vehicle ID',order.vehicle_id?'VEH-'+order.vehicle_id:null],['Regime Type',order.service_type==='express'?'Express':'Standard'],['Delivery Instructions',order.notes]]),audit]);
+        }),6);
+        fill('tbody-profiles',data.profiles.map(profile=>pair('profile-'+profile.archive_key,profile.archive_date,[identity(profile.name,profile.code),node('td',stamp(profile.nif)),node('td',stamp(profile.archive_date)),status(profile.status,profile.status==='Registration Rejected'?'status-rejected':'status-archived')],[column('Account Information',[['Account Type',profile.role],['NIF',profile.nif],['Email',profile.email],['Mobile',profile.phone],['Address',profile.address]]),column('Audit Details',[['Date',profile.archive_date],['Status',profile.status],['Reason',profile.reason]])])),5);
+        fill('tbody-fleet-arch',data.vehicles.map(vehicle=>pair('vehicle-'+vehicle.archive_key,vehicle.archive_date,[strong('VEH-'+vehicle.vehicle_id),identity(vehicle.owner_name,vehicle.owner_code),node('td',stamp(vehicle.archive_date)),status(vehicle.status,vehicle.status==='Registration Rejected'?'status-rejected':'status-archived')],[column('Vehicle Information',[['Plate',vehicle.license_plate],['Vehicle',[vehicle.brand,vehicle.model].filter(Boolean).join(' ')],['Type',vehicle.type_name],['Owner',vehicle.owner_name]]),column('Audit Details',[['Date',vehicle.archive_date],['Status',vehicle.status],['Reason',vehicle.reason],['Approval',vehicle.approval_status],['Operational Status',vehicle.operational_status]])])),5);
+        const financial=[];
+        for(const payment of data.inbound){const date=payment.paid_at,method={card:'Card',mbway:'MB WAY',paypal:'PayPal',multibanco:'Multibanco'}[payment.payment_method]||payment.payment_method;financial.push(pair('inbound-'+payment.payment_id,date,[strong('#TXN-IN-'+payment.payment_id),identity(payment.client_company||payment.client_name,'CLI-'+payment.client_id),status('Inbound','type-inbound'),strong(money(payment.amount)),status((payment.payment_status==='approved'?'Cleared':payment.payment_status==='refunded'?'Refunded':'Recorded')+' · '+stamp(date),payment.payment_status==='approved'?'status-ok':'status-archived')],[column('Transaction Details',[['Date Processed',date],['Method',method],['Client ID','CLI-'+payment.client_id],['Related Order','#ORD-'+payment.order_id],['Regime',payment.service_type],['Reference',payment.transaction_reference],['Payment Details',payment.transaction_details]]),column('Financial Breakdown',[['Courier Allocation',payment.courier_amount===null?null:money(payment.courier_amount)],['Platform Commission',payment.comission_amount===null?null:money(payment.comission_amount)],['Total Received',money(payment.amount)]])],'Inbound'));}
+        for(const payout of data.outbound){const actions=column('Payout Statement',[]),button=node('button','Download Statement','btn btn-view');button.type='button';button.addEventListener('click',()=>download('TrustPort-payout-'+payout.payout_id+'.csv',[['Payout ID','Courier','Period','Order','Gross EUR','Fee EUR','Net EUR'],...payout.orders.map(order=>[payout.payout_id,payout.courier_name,payout.period,order.order_id,(order.gross_cents/100).toFixed(2),(order.fee_cents/100).toFixed(2),(order.net_cents/100).toFixed(2)])]));actions.append(button);financial.push(pair('outbound-'+payout.payout_id,payout.processed_at,[strong('#TXN-OUT-'+payout.payout_id),identity(payout.courier_name,'COU-'+payout.courier_id),status('Outbound','type-outbound'),strong(money(payout.net_cents/100)),status('Settled · '+payout.processed_at,'status-ok')],[column('Payout Details',[['Date Processed',payout.processed_at],['Cycle',payout.period],['Courier ID','COU-'+payout.courier_id],['Processed By','STF-'+payout.processed_by],['Related Orders',payout.orders.map(order=>'#ORD-'+order.order_id).join(', ')]]),column('Financial Breakdown',[['Deliveries Earned',money(payout.gross_cents/100)],['Platform Fee (20%)',money(payout.fee_cents/100)],['Total Transferred',money(payout.net_cents/100)]]),actions],'Outbound'));}
+        financial.sort((a,b)=>b[0].dataset.archiveDate.localeCompare(a[0].dataset.archiveDate));fill('tbody-payments-archive',financial,6);window.filterStaffArchive();
+    }
+    window.exportStaffArchive=()=>{const table=view.querySelector('.tab-content.active table');if(!table)return;const rows=[[...table.querySelectorAll('thead th')].map(cell=>cell.textContent.trim()),...[...table.querySelectorAll('.main-row')].filter(row=>row.style.display!=='none').map(row=>[...row.cells].map(cell=>cell.textContent.trim()))];download('TrustPort-archive.csv',rows);};
+    window.refreshStaffArchive=async()=>{
+        if(loading)return;loading=true;
+        try{const response=await fetch('backend/api/orders.php?action=staff_archive',{cache:'no-store'}),data=await response.json();if(!response.ok||!data.ok)throw Error(data.error||'Could not load archive.');const next=JSON.stringify(data);if(next!==signature){render(data);signature=next;}feedback.hidden=true;}
+        catch(error){feedback.textContent=error.message+' Displayed records may be out of date.';feedback.hidden=false;}
+        finally{loading=false;}
+    };
+    for(const id of ['archive-date-start','archive-date-end'])document.getElementById(id).addEventListener('change',window.filterStaffArchive);
+    window.refreshStaffArchive();setInterval(()=>{if(!document.hidden)window.refreshStaffArchive();},3000);window.addEventListener('focus',window.refreshStaffArchive);document.addEventListener('visibilitychange',()=>{if(!document.hidden)window.refreshStaffArchive();});
 })();

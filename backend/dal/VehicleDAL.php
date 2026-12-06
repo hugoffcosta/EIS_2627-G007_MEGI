@@ -94,7 +94,7 @@ class VehicleDAL
         $stmt = $this->db->prepare(
             'SELECT ' . self::APPROVAL_COLUMNS . '
              FROM vehicle v
-             WHERE v.company_id = ? AND v.approval_status = \'pending\''
+             WHERE v.company_id = ? AND v.approval_status = \'pending\' AND v.deleted_at IS NULL'
         );
         $stmt->execute([$companyId]);
         return $stmt->fetchAll();
@@ -107,7 +107,7 @@ class VehicleDAL
             'SELECT ' . self::APPROVAL_COLUMNS . '
              FROM vehicle v
              JOIN courier_vehicle cv ON cv.vehicle_id = v.vehicle_id
-             WHERE cv.courier_id = ? AND v.approval_status = \'pending\''
+             WHERE cv.courier_id = ? AND v.approval_status = \'pending\' AND v.deleted_at IS NULL'
         );
         $stmt->execute([$courierId]);
         return $stmt->fetchAll();
@@ -124,7 +124,7 @@ class VehicleDAL
              LEFT JOIN courier_vehicle cv ON cv.vehicle_id = v.vehicle_id
              LEFT JOIN courier_profile cp ON cp.courier_id = cv.courier_id
              LEFT JOIN user u             ON u.user_id = cp.user_id
-             WHERE v.approval_status = 'pending'
+             WHERE v.approval_status = 'pending' AND v.deleted_at IS NULL
                AND ( (v.company_id IS NOT NULL AND c.approval_status = 'approved')
                   OR (v.company_id IS NULL AND cp.approval_status = 'approved') )
              ORDER BY v.created_at"
@@ -159,7 +159,7 @@ class VehicleDAL
                  insurance_expiry_date  = COALESCE(?, insurance_expiry_date),
                  inspection_expiry_date = COALESCE(?, inspection_expiry_date),
                  operational_status = ?
-             WHERE vehicle_id = ? AND approval_status = 'pending'"
+             WHERE vehicle_id = ? AND approval_status = 'pending' AND deleted_at IS NULL"
         );
         $approved = $status === 'approved';
         $stmt->execute([

@@ -876,8 +876,13 @@ document.addEventListener('click', async event => {
 
     const podRecords = new Map();
     async function podRecord(orderId, record) {
-        if (record) podRecords.set(orderId, record);
-        return podRecords.get(orderId);
+        if(record){podRecords.set(orderId,record);return record;}
+        if(podRecords.has(orderId))return podRecords.get(orderId);
+        const id=Number(String(orderId).replace('ORD-','')),response=await fetch('backend/api/orders.php?action=pod&order_id='+id,{cache:'no-store'}),data=await response.json();
+        if(!response.ok||!data.ok)throw Error(data.error||'Could not load the POD.');if(!data.pod)return null;
+        const image=async url=>{if(!url)return null;const result=await fetch(url,{cache:'no-store'});if(!result.ok)throw Error('Could not load the POD image.');return result.blob();};
+        const [photo,signature]=await Promise.all([image(data.pod.photo_url),image(data.pod.signature_url)]);
+        record={orderId,photo,signature,savedAt:data.pod.submitted_at.replace(' ','T'),client:'',pickupPoint:data.pod.pickup_point_name?{name:data.pod.pickup_point_name,reason:data.pod.pickup_point_reason}:null};podRecords.set(orderId,record);return record;
     }
     const podDialog=$('pod-submit-dialog'),podCanvas=$('pod-signature'),podContext=podCanvas.getContext('2d');
     let podTarget=null,podPickupPoint=false,podSaving=false,podInk=false,podPointer=null,podPhotoURL,podSignatureURL;
@@ -1001,7 +1006,7 @@ document.addEventListener('click', async event => {
             if(version!==podViewVersion)return;
             loading.remove();
             if(!record?.photo&&!record?.signature){
-                section.append(el('p','pod-hint','No POD is available for this order during this page session.'));
+                section.append(el('p','pod-hint','No POD is stored for this order.'));
                 return;
             }
             const parts=el('div','pod-parts');
@@ -1037,9 +1042,16 @@ document.addEventListener('click', async event => {
         }
         if(action==='cancelled'&&(!cancellationReasons.has(cancellation?.reason)||typeof cancellation?.note!=='string'||cancellation.note.length>1000))return false;
         if(order.databaseId&&action!=='reject') {
-            const endpoint=action==='accept'?'accept':'status';
-            const body=action==='accept'?{order_id:order.databaseId,vehicle_id:Number(vehicleId)}:{order_id:order.databaseId,status:action};
-            const response=await fetch('backend/api/orders.php?action='+endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),data=await response.json();
+            const endpoint=action==='accept'?'accept':action==='completed'?'submit_pod':'status';
+            let body,options;
+            if(action==='completed'){
+                const evidence=podRecords.get(order.id);body=new FormData();body.append('order_id',order.databaseId);
+                if(evidence.photo)body.append('photo',evidence.photo,evidence.photo.name||'delivery-photo.jpg');
+                if(evidence.signature)body.append('signature',evidence.signature,evidence.signature.name||'signature.png');
+                if(pod.pickupPoint){body.append('pickup_point_name',pod.pickupPoint.name);body.append('pickup_point_reason',pod.pickupPoint.reason);}
+                options={method:'POST',body};
+            }else{body=action==='accept'?{order_id:order.databaseId,vehicle_id:Number(vehicleId)}:{order_id:order.databaseId,status:action};options={method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)};}
+            const response=await fetch('backend/api/orders.php?action='+endpoint,options),data=await response.json();
             if(!response.ok||!data.ok){
                 const message=data.error||'Could not update this order.';
                 feedback.textContent=message;$('order-accept-feedback').textContent=message;$('order-status-error').textContent=message;return false;
@@ -1172,6 +1184,8 @@ document.addEventListener('click', async event => {
     $('order-client-button').addEventListener('click',()=>{const item=selectedOrder(state());if(item)showOrderDetails(item.order,orderStatuses.get(item.phase));});
     const statusDialog=$('order-status-dialog'),statusForm=$('order-status-form');
     let statusOrderId=null,statusSaving=false;
+    function renderStatusChoices(){
+    $('order-status-options').replaceChildren();
     const statusChoices=[...orderStatuses];
     statusChoices.splice(statusChoices.findIndex(([value])=>value==='cancelled'),0,['completed_pickup','Completed in a pickup point']);
     for(const [value,label]of statusChoices) {
@@ -1184,6 +1198,8 @@ document.addEventListener('click', async event => {
         });
         option.append(radio,el('span','',value==='cancelled'?'Cancel order':label));$('order-status-options').append(option);
     }
+    }
+    renderStatusChoices();
     $('open-order-status').addEventListener('click',()=>{
         const item=selectedOrder(state());if(!item)return;
         statusOrderId=item.order.id;
@@ -1682,6 +1698,11 @@ document.addEventListener('click', async event => {
         try{
             const response=await fetch('backend/api/orders.php?action=courier_mine',{cache:'no-store'}),data=await response.json();
             if(!response.ok||!data.ok)throw Error(data.error||'Could not load your orders.');
+            if(!Array.isArray(data.status_options)||!data.status_options.length)throw Error('Order status list unavailable.');
+            const previous=JSON.stringify([...orderStatuses]);
+            orderStatuses.clear();
+            for(const option of data.status_options)orderStatuses.set(option.code,option.label);
+            if(JSON.stringify([...orderStatuses])!==previous)renderStatusChoices();
             const current=state(),active=[],history=[];
             for(const row of data.orders){
                 const phase=row.courier_phase||({delivered:'completed',cancelled:'cancelled',in_transit:'in_transit'}[row.order_status])||'initiated';

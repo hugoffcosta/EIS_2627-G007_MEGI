@@ -289,6 +289,28 @@ tr:last-child > td { border-bottom: 0; }
 .profile-actions .profile-btn { width: auto; margin-bottom: 0; justify-content: center; }
 @media (max-width: 600px) { .profile-actions { flex-direction: column-reverse; } .profile-actions .profile-btn { width: 100%; } }
 /* Live fleet directory */
-#view-fleet .staff-fleet-details { flex-direction: column; gap: 12px; }
+#view-fleet .staff-fleet-details {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 28px 40px;
+    border-left: 4px solid #0369a1;
+    padding: 28px;
+}
+#view-fleet .staff-fleet-column { display: flex; flex-direction: column; min-width: 0; }
+#view-fleet .staff-fleet-column p { overflow-wrap: anywhere; }
+#view-fleet .staff-fleet-actions { margin-top: auto; padding-top: 24px; }
+#view-fleet .staff-fleet-actions .btn { display: inline-flex; align-items: center; justify-content: center; min-height: 42px; box-sizing: border-box; text-decoration: none; }
+#view-fleet .staff-fleet-actions .btn-message { background: #0369a1; color: white; }
+#view-fleet .staff-fleet-actions .btn-message:hover { background: #075985; }
+#view-fleet .staff-fleet-actions .btn:disabled { opacity: .55; cursor: default; }
+#view-fleet .staff-fleet-vehicles .vehicle-row { grid-template-columns: minmax(0, 1fr) auto; gap: 16px; }
+#view-fleet .staff-fleet-vehicles .vehicle-row:first-child { padding-top: 0; }
+#view-fleet .staff-fleet-document-list { grid-column: 1 / -1; border-top: 1px solid var(--line); padding-top: 20px; }
+#view-fleet .staff-fleet-document-list[hidden] { display: none; }
+#view-fleet .staff-fleet-document-group { display: flex; flex-wrap: wrap; gap: 10px 20px; padding: 12px 0; }
+#view-fleet .staff-fleet-document-group strong { flex-basis: 100%; }
+@media (max-width: 760px) {
+    #view-fleet .staff-fleet-details { grid-template-columns: minmax(0, 1fr); gap: 24px; padding: 20px; margin: 10px; }
+}
 #staff-fleet-feedback { flex-basis: 100%; color: var(--muted); font-size: 13px; }
 #tbody-fleet-dir .main-row button { border: 0; background: transparent; color: var(--petrol); cursor: pointer; padding: 8px; }

@@ -18,10 +18,124 @@ class OrderDAL
         $this->db = Database::getConnection();
     }
 
+    public function statusOptions(): array
+    {
+        return $this->db->query('SELECT code, label, lifecycle_status, sort_order, is_terminal FROM order_status_option ORDER BY sort_order')->fetchAll();
+    }
+
     /** Preços em vigor (a linha mais recente de pricing_settings, definida pelo admin). */
     public function findCurrentPricing(): ?array
     {
         return (new PricingDAL())->current();
+    }
+
+    /** Client receipts remain visible after delivery; payment approval is the source of truth. */
+    public function findStaffClientPayments(): array
+    {
+        return $this->db->query(
+            "SELECT p.payment_id, p.order_id, p.payment_method, p.payment_status,
+                    p.transaction_reference, p.transaction_details, p.paid_at,
+                    p.courier_amount, p.comission_amount, o.price AS order_price,
+                    o.service_type, o.client_id, u.name AS client_name,
+                    cp.company_name AS client_company
+             FROM payment p JOIN orders o ON o.order_id=p.order_id
+             JOIN client_profile cp ON cp.client_id=o.client_id JOIN user u ON u.user_id=cp.user_id
+             WHERE p.payment_type='order' AND p.payment_status='approved'
+             ORDER BY p.paid_at DESC,p.payment_id DESC"
+        )->fetchAll();
+    }
+
+    public function findCompletedPayoutOrders(?int $courierId = null, ?string $period = null, bool $lock = false): array
+    {
+        $sql =
+            "SELECT o.order_id, o.service_type, o.price, pod.submitted_at,
+                    DATE_FORMAT(pod.submitted_at,'%Y-%m') AS period,
+                    r.courier_id, u.name AS courier_name, c.company_name,
+                    p.courier_amount, p.comission_amount, p.payment_id
+             FROM orders o JOIN proof_of_delivery pod ON pod.order_id=o.order_id
+             JOIN route r ON r.route_id=(SELECT MAX(ro.route_id) FROM route_order ro
+                 JOIN route done ON done.route_id=ro.route_id WHERE ro.order_id=o.order_id AND done.route_status='completed')
+             JOIN courier_profile cp ON cp.courier_id=r.courier_id JOIN user u ON u.user_id=cp.user_id
+             LEFT JOIN company c ON c.company_id=cp.company_id
+             JOIN payment p ON p.payment_id=(SELECT MIN(approved.payment_id) FROM payment approved
+                 WHERE approved.order_id=o.order_id AND approved.payment_type='order' AND approved.payment_status='approved')
+             LEFT JOIN courier_payout_order settled ON settled.order_id=o.order_id
+             WHERE o.order_status='delivered' AND pod.submitted_at IS NOT NULL
+               AND settled.order_id IS NULL
+               AND (OCTET_LENGTH(pod.photo_content)>0 OR OCTET_LENGTH(pod.signature_content)>0
+                    OR NULLIF(pod.photo,'') IS NOT NULL OR NULLIF(pod.signature,'') IS NOT NULL)
+             ";
+        $params = [];
+        if ($courierId !== null) { $sql .= ' AND r.courier_id=?'; $params[] = $courierId; }
+        if ($period !== null) { $sql .= " AND DATE_FORMAT(pod.submitted_at,'%Y-%m')=?"; $params[] = $period; }
+        $sql .= ' ORDER BY pod.submitted_at DESC,o.order_id DESC' . ($lock ? ' FOR UPDATE' : '');
+        $stmt = $this->db->prepare($sql);
+        $stmt->execute($params);
+        return $stmt->fetchAll();
+    }
+
+    public function storePod(int $orderId, ?array $photo, ?array $signature, string $at, ?array $pickupPoint): void
+    {
+        $stmt = $this->db->prepare('INSERT INTO proof_of_delivery
+            (order_id, photo, signature, photo_content, photo_mime, signature_content, signature_mime, submitted_at, pickup_point_name, pickup_point_reason)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        $stmt->execute([$orderId, $photo ? 'backend/api/orders.php?action=pod_image&order_id='.$orderId.'&kind=photo' : null,
+            $signature ? 'backend/api/orders.php?action=pod_image&order_id='.$orderId.'&kind=signature' : null,
+            $photo['content'] ?? null, $photo['mime'] ?? null, $signature['content'] ?? null, $signature['mime'] ?? null,
+            $at, $pickupPoint['name'] ?? null, $pickupPoint['reason'] ?? null]);
+    }
+
+    public function findPod(int $orderId): ?array
+    {
+        $stmt = $this->db->prepare('SELECT * FROM proof_of_delivery WHERE order_id=?');
+        $stmt->execute([$orderId]);
+        return $stmt->fetch() ?: null;
+    }
+
+    /** Live dispatch information; the latest active route is the current assignment. */
+    public function findStaffOperations(): array
+    {
+        return $this->db->query(
+            "SELECT o.order_id, o.client_id, o.pickup_address, o.dropoff_address,
+                    o.origin_lat, o.origin_long, o.dest_lat, o.dest_long, o.pickup_at,
+                    o.expected_delivery_time, o.service_type, o.price, o.order_status,
+                    o.courier_phase, o.status_updated_at, o.created_at, o.notes,
+                    cu.name AS client_name, cp.company_name AS client_company,
+                    r.route_id, r.courier_id, r.route_status, cour.name AS courier_name,
+                    company.company_name, company.company_id,
+                    v.vehicle_id, v.license_plate, CONCAT_WS(' ',v.brand,v.model) AS vehicle_name,
+                    v.type_name AS vehicle_type,
+                    s.incident_id, s.incident_type, s.incident_description,
+                    s.incident_lat, s.incident_long, s.status AS incident_status
+             FROM orders o JOIN client_profile cp ON cp.client_id=o.client_id
+             JOIN user cu ON cu.user_id=cp.user_id
+             LEFT JOIN route r ON r.route_id=(
+                 SELECT MAX(ro.route_id) FROM route_order ro JOIN route current_route ON current_route.route_id=ro.route_id
+                 WHERE ro.order_id=o.order_id AND current_route.route_status IN ('initiated','in_progress'))
+             LEFT JOIN courier_profile courier ON courier.courier_id=r.courier_id
+             LEFT JOIN user cour ON cour.user_id=courier.user_id
+             LEFT JOIN company ON company.company_id=courier.company_id
+             LEFT JOIN route_vehicle rv ON rv.route_id=r.route_id AND rv.vehicle_id=(
+                 SELECT MIN(current_vehicle.vehicle_id) FROM route_vehicle current_vehicle
+                 WHERE current_vehicle.route_id=r.route_id AND current_vehicle.end_time IS NULL)
+             LEFT JOIN vehicle v ON v.vehicle_id=rv.vehicle_id
+             LEFT JOIN sos_incident s ON s.incident_id=(
+                 SELECT MAX(incident.incident_id) FROM sos_incident incident
+                 WHERE incident.route_id=r.route_id AND incident.status IN ('open','in_progress'))
+             WHERE o.order_status IN ('paid','assigned','in_transit','failed','rto')
+             ORDER BY o.created_at DESC,o.order_id DESC"
+        )->fetchAll();
+    }
+
+    public function findStaffOperationProducts(): array
+    {
+        return $this->db->query(
+            "SELECT op.order_id, op.quantity, p.description, p.weight_kg, p.volume_m3, c.name AS category
+             FROM order_product op JOIN product p ON p.product_id=op.product_id
+             JOIN category c ON c.category_id=p.category_id JOIN orders o ON o.order_id=op.order_id
+             WHERE o.order_status IN ('paid','assigned','in_transit','failed','rto')
+             ORDER BY op.order_id,p.product_id"
+        )->fetchAll();
     }
 
     /** Maior capacidade de um tipo de veículo (para recusar cargas que nenhum veículo leva). */
@@ -128,9 +242,9 @@ class OrderDAL
     {
         $stmt = $this->db->prepare(
             'SELECT v.* FROM vehicle v JOIN courier_profile cp ON cp.courier_id = ?
-             WHERE EXISTS (SELECT 1 FROM courier_vehicle cv WHERE cv.vehicle_id = v.vehicle_id
+             WHERE v.deleted_at IS NULL AND (EXISTS (SELECT 1 FROM courier_vehicle cv WHERE cv.vehicle_id = v.vehicle_id
                            AND cv.courier_id = cp.courier_id AND cv.is_active = 1)
-                OR (cp.company_id IS NOT NULL AND v.company_id = cp.company_id)
+                OR (cp.company_id IS NOT NULL AND v.company_id = cp.company_id))
              ORDER BY v.vehicle_id'
         );
         $stmt->execute([$courierId]);

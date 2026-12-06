@@ -28,6 +28,7 @@ class FleetService
                 'name' => $courier['name'], 'code' => 'COU-' . $courier['courier_id'],
                 'business_model' => $courier['company_id'] === null ? 'Independent' : 'Affiliate',
                 'company_id' => $courier['company_id'], 'company_name' => $courier['company_name'],
+                'nif' => $courier['nif'], 'iban' => $courier['iban'],
                 'email' => $courier['email'], 'phone' => $courier['phone'], 'address' => $courier['address'],
                 'status' => $status, 'vehicles' => array_values($vehicles)];
         }
@@ -39,7 +40,8 @@ class FleetService
             $status = in_array('Available', $statuses, true) ? 'Available' : (in_array('In Service', $statuses, true) ? 'In Service' : (in_array('Blocked', $statuses, true) ? 'Blocked' : 'Unavailable'));
             $companyRows[] = ['key' => 'company-' . $company['company_id'], 'id' => (int) $company['company_id'],
                 'name' => $company['company_name'], 'code' => $company['company_code'] ?: 'COMP-' . $company['company_id'],
-                'business_model' => 'Fleet Company', 'email' => $company['email'], 'phone' => $company['phone'],
+                'business_model' => 'Fleet Company', 'nif' => $company['nif'], 'iban' => null,
+                'email' => $company['email'], 'phone' => $company['phone'],
                 'address' => $company['address'], 'status' => $status, 'vehicles' => array_values($vehicles),
                 'courier_count' => count($couriers)];
         }

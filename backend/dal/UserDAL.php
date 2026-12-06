@@ -25,7 +25,7 @@ class UserDAL
     public function findByEmail(string $email): ?array
     {
         $stmt = $this->db->prepare(
-            'SELECT user_id, username, email, password_hash, name, phone, nif, role, created_at
+            'SELECT user_id, username, email, password_hash, name, phone, nif, role, created_at, closed_at
              FROM user
              WHERE email = ?'
         );

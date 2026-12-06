@@ -28,6 +28,47 @@ $action  = $_GET['action'] ?? '';
 
 try {
     $service = new OrderService();
+    if ($method === 'GET' && $action === 'staff_archive') {
+        header('Cache-Control: no-store');
+        respond(200, ['ok' => true] + $service->staffArchive());
+    }
+    if ($method === 'POST' && $action === 'process_payout') {
+        $body=json_decode(file_get_contents('php://input'),true);
+        if(!is_array($body))throw new InvalidArgumentException('Invalid payout selection.');
+        respond(200,['ok'=>true]+$service->processPayout($body));
+    }
+    if ($method === 'POST' && $action === 'submit_pod') {
+        $service->submitPod((int) ($_POST['order_id'] ?? 0), $_FILES, $_POST);
+        respond(200, ['ok' => true]);
+    }
+    if ($method === 'GET' && in_array($action, ['pod', 'pod_image'], true)) {
+        $orderId = (int) ($_GET['order_id'] ?? 0);
+        $proof = $service->pod($orderId);
+        header('Cache-Control: private, no-store');
+        if ($action === 'pod_image') {
+            $kind = $_GET['kind'] ?? '';
+            if (!in_array($kind, ['photo','signature'], true) || empty($proof[$kind.'_content'])) respond(404, ['ok' => false, 'error' => 'POD image not found.']);
+            header('Content-Type: '.$proof[$kind.'_mime']);
+            header('X-Content-Type-Options: nosniff');
+            header('Content-Disposition: inline');
+            header('Content-Length: '.strlen($proof[$kind.'_content']));
+            echo $proof[$kind.'_content'];
+            exit;
+        }
+        $base = 'backend/api/orders.php?action=pod_image&order_id='.$orderId.'&kind=';
+        respond(200, ['ok' => true, 'pod' => !$proof ? null : [
+            'submitted_at' => $proof['submitted_at'], 'photo_url' => !empty($proof['photo_content']) ? $base.'photo' : null,
+            'signature_url' => !empty($proof['signature_content']) ? $base.'signature' : null,
+            'pickup_point_name' => $proof['pickup_point_name'], 'pickup_point_reason' => $proof['pickup_point_reason']]]);
+    }
+    if ($method === 'GET' && $action === 'staff_payments') {
+        header('Cache-Control: no-store');
+        respond(200, ['ok' => true] + $service->staffClientPayments());
+    }
+    if ($method === 'GET' && $action === 'staff_operations') {
+        header('Cache-Control: no-store');
+        respond(200, ['ok' => true] + $service->staffOperations());
+    }
     $data = json_decode(file_get_contents('php://input'), true) ?? [];
 
     if ($method === 'POST' && $action === 'quote') {
@@ -46,7 +87,7 @@ try {
         respond(200, ['ok' => true, 'vehicles' => $service->fleet()]);
     }
     if ($method === 'GET' && $action === 'courier_mine') {
-        respond(200, ['ok' => true, 'orders' => $service->courierOrders()]);
+        respond(200, ['ok' => true, 'orders' => $service->courierOrders(), 'status_options' => $service->statusOptions()]);
     }
     if ($method === 'POST' && $action === 'accept') {
         $service->accept((int) ($data['order_id'] ?? 0), (int) ($data['vehicle_id'] ?? 0));

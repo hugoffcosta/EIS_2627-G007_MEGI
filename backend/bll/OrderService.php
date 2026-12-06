@@ -17,6 +17,7 @@
 
 require_once __DIR__ . '/../dal/OrderDAL.php';
 require_once __DIR__ . '/../dal/CategoryDAL.php';
+require_once __DIR__ . '/../dal/ArchiveDAL.php';
 require_once __DIR__ . '/AuthService.php';
 
 class OrderService
@@ -153,6 +154,155 @@ class OrderService
         return $rows;
     }
 
+    public function staffClientPayments(): array
+    {
+        AuthService::requireRole('staff');
+        $rows = $this->orders->findStaffClientPayments();
+        foreach ($rows as &$payment) {
+            // Use the amounts fixed on approval, not today's tariffs or commission rate.
+            $hasSplit = $payment['courier_amount'] !== null && $payment['comission_amount'] !== null;
+            $payment['amount'] = $hasSplit
+                ? (round((float) $payment['courier_amount'] * 100) + round((float) $payment['comission_amount'] * 100)) / 100
+                : (float) $payment['order_price'];
+            $payment['courier_amount'] = $payment['courier_amount'] === null ? null : (float) $payment['courier_amount'];
+            $payment['comission_amount'] = $payment['comission_amount'] === null ? null : (float) $payment['comission_amount'];
+        }
+        unset($payment);
+        return ['payments' => $rows] + $this->monthlyPayouts();
+    }
+
+    private function monthlyPayouts(?array $eligible = null): array
+    {
+        $groups = [];
+        foreach ($eligible ?? $this->orders->findCompletedPayoutOrders() as $order) {
+            $key = $order['period'] . '-' . $order['courier_id'];
+            if (!isset($groups[$key])) $groups[$key] = ['key' => $key, 'period' => $order['period'],
+                'courier_id' => (int) $order['courier_id'], 'courier_name' => $order['courier_name'],
+                'company_name' => $order['company_name'], 'gross_cents' => 0, 'fee_cents' => 0, 'net_cents' => 0,
+                'commission_percent' => 20, 'orders' => [], 'status' => 'Pending'];
+            $gross = $order['courier_amount'] !== null && $order['comission_amount'] !== null
+                ? (int) round((float) $order['courier_amount'] * 100) + (int) round((float) $order['comission_amount'] * 100)
+                : (int) round((float) $order['price'] * 100);
+            // Monthly payout rule: fee is 20% of each completed, evidenced delivery.
+            $fee = (int) round($gross * 20 / 100);
+            $groups[$key]['gross_cents'] += $gross;
+            $groups[$key]['fee_cents'] += $fee;
+            $groups[$key]['net_cents'] += $gross - $fee;
+            $groups[$key]['orders'][] = ['order_id' => (int) $order['order_id'], 'submitted_at' => $order['submitted_at'],
+                'service_type' => $order['service_type'], 'gross_cents' => $gross, 'fee_cents' => $fee, 'net_cents' => $gross - $fee];
+        }
+        $ledgers = [];
+        foreach ($groups as $group) {
+            $period = $group['period'];
+            if (!isset($ledgers[$period])) $ledgers[$period] = ['period' => $period, 'fee_cents' => 0, 'order_count' => 0, 'couriers' => []];
+            $ledgers[$period]['fee_cents'] += $group['fee_cents'];
+            $ledgers[$period]['order_count'] += count($group['orders']);
+            $ledgers[$period]['couriers'][] = ['courier_id' => $group['courier_id'], 'courier_name' => $group['courier_name'], 'fee_cents' => $group['fee_cents']];
+        }
+        // Settling a courier's net balance does not erase the platform's earned fee.
+        foreach ((new ArchiveDAL())->payouts() as $paid) {
+            $period=$paid['period'];
+            if (!isset($ledgers[$period])) $ledgers[$period]=['period'=>$period,'fee_cents'=>0,'order_count'=>0,'couriers'=>[]];
+            $ledgers[$period]['fee_cents']+=(int)$paid['fee_cents'];
+            $ledgers[$period]['order_count']+=count($paid['orders']);
+            $found=false;
+            foreach($ledgers[$period]['couriers'] as &$courier) if((int)$courier['courier_id']===(int)$paid['courier_id']){$courier['fee_cents']+=(int)$paid['fee_cents'];$found=true;break;}
+            unset($courier);
+            if(!$found)$ledgers[$period]['couriers'][]=['courier_id'=>(int)$paid['courier_id'],'courier_name'=>$paid['courier_name'],'fee_cents'=>(int)$paid['fee_cents']];
+        }
+        return ['payouts' => array_values($groups), 'ledgers' => array_values($ledgers)];
+    }
+
+    public function processPayout(array $data): array
+    {
+        $staff=AuthService::requireRole('staff');
+        $courierId=filter_var($data['courier_id']??null,FILTER_VALIDATE_INT);
+        $period=$data['period']??'';$expected=$data['expected_net_cents']??null;$ids=$data['order_ids']??null;
+        if(!$courierId||!is_string($period)||!preg_match('/^\d{4}-(0[1-9]|1[0-2])$/D',$period)||!is_int($expected)||$expected<0||!is_array($ids)||!$ids)throw new InvalidArgumentException('Invalid payout selection.');
+        foreach($ids as $id)if(!is_int($id)||$id<1)throw new InvalidArgumentException('Invalid order selection.');
+        sort($ids);$db=Database::getConnection();$db->beginTransaction();
+        try{
+            $lock=$db->prepare('SELECT courier_id FROM courier_profile WHERE courier_id=? FOR UPDATE');$lock->execute([$courierId]);
+            if(!$lock->fetch())throw new DomainException('Courier not found.');
+            $eligible=$this->orders->findCompletedPayoutOrders($courierId,$period,true);
+            $groups=$this->monthlyPayouts($eligible)['payouts'];$group=$groups[0]??null;
+            $current=$group?array_column($group['orders'],'order_id'):[];sort($current);
+            if(!$group||$group['net_cents']!==$expected||$current!==$ids)throw new DomainException('This payout changed or was already processed. Refresh the list and try again.');
+            $id=(new ArchiveDAL())->recordPayout($group,(int)$staff['staff_id'],$this->courierNow());
+            $db->commit();return ['payout_id'=>$id,'net_cents'=>$group['net_cents']];
+        }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+    }
+
+    public function staffArchive(): array
+    {
+        AuthService::requireRole('staff');$archive=new ArchiveDAL();
+        return ['completed'=>$archive->completed(),'profiles'=>$archive->profiles(),'vehicles'=>$archive->vehicles(),
+            'inbound'=>$archive->inbound(),'outbound'=>$archive->payouts()];
+    }
+
+    public function submitPod(int $orderId, array $files, array $data): void
+    {
+        AuthService::requireRole('courier');
+        $photo = $this->podImage($files['photo'] ?? null);
+        $signature = $this->podImage($files['signature'] ?? null);
+        if (!$photo && !$signature) throw new InvalidArgumentException('Add a delivery photo or signature.');
+        $pickup = null;
+        if (!empty($data['pickup_point_name']) || !empty($data['pickup_point_reason'])) {
+            $pickup = ['name' => trim((string) ($data['pickup_point_name'] ?? '')), 'reason' => trim((string) ($data['pickup_point_reason'] ?? ''))];
+            if (!$pickup['name'] || mb_strlen($pickup['name']) > 160 || !$pickup['reason'] || mb_strlen($pickup['reason']) > 1000) throw new InvalidArgumentException('Enter a valid pickup point name and reason.');
+        }
+        $this->updateStatus($orderId, 'completed', compact('photo', 'signature', 'pickup'));
+    }
+
+    private function podImage(?array $file): ?array
+    {
+        if (!$file || ($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) return null;
+        if (($file['error'] ?? -1) !== UPLOAD_ERR_OK || !is_uploaded_file($file['tmp_name'])) throw new InvalidArgumentException('Could not upload the POD image.');
+        $size = filesize($file['tmp_name']);
+        $mime = (new finfo(FILEINFO_MIME_TYPE))->file($file['tmp_name']);
+        if (!$size || $size > 5 * 1024 * 1024 || !in_array($mime, ['image/jpeg', 'image/png', 'image/webp'], true) || !getimagesize($file['tmp_name'])) throw new InvalidArgumentException('Use a valid JPG, PNG or WebP image up to 5 MB.');
+        $content = file_get_contents($file['tmp_name']);
+        if ($content === false) throw new RuntimeException('Could not read the POD image.', 500);
+        return compact('content', 'mime');
+    }
+
+    public function pod(int $orderId): array
+    {
+        AuthService::startSession();
+        $role = $_SESSION['role'] ?? '';
+        if (!$role) throw new RuntimeException('Not authenticated.', 401);
+        AuthService::requireRole($role);
+        $order = $this->orders->lockOrder($orderId);
+        $owner = $this->orders->findMetadata($orderId);
+        if (!$order || !($role === 'staff' || $role === 'admin'
+            || ($role === 'courier' && (int) ($owner['courier_id'] ?? 0) === (int) $_SESSION['courier_id'])
+            || ($role === 'client' && (int) $order['client_id'] === (int) $_SESSION['client_id']))) throw new RuntimeException('Access denied.', 403);
+        return $this->orders->findPod($orderId) ?? [];
+    }
+
+    public function statusOptions(): array
+    {
+        AuthService::requireRole('courier');
+        return $this->orders->statusOptions();
+    }
+
+    public function staffOperations(): array
+    {
+        AuthService::requireRole('staff');
+        $products = [];
+        foreach ($this->orders->findStaffOperationProducts() as $product) $products[$product['order_id']][] = $product;
+        $awaiting = $ongoing = [];
+        foreach ($this->orders->findStaffOperations() as $order) {
+            $assigned = $order['courier_id'] !== null && $order['vehicle_id'] !== null;
+            // Unpaid bookings and unassigned RTOs are not ready for dispatch.
+            if (!$assigned && !in_array($order['order_status'], ['paid', 'assigned'], true)) continue;
+            $order['products'] = $products[$order['order_id']] ?? [];
+            if ($assigned) $ongoing[] = $order;
+            else $awaiting[] = $order;
+        }
+        return ['awaiting' => $awaiting, 'ongoing' => $ongoing, 'status_options' => $this->orders->statusOptions()];
+    }
+
     public function accept(int $orderId, int $vehicleId): void
     {
         $session = AuthService::requireRole('courier');
@@ -197,11 +347,11 @@ class OrderService
         return (new DateTimeImmutable('now', new DateTimeZone('Europe/Lisbon')))->format('Y-m-d H:i:s');
     }
 
-    public function updateStatus(int $orderId, string $phase): void
+    public function updateStatus(int $orderId, string $phase, ?array $proof = null): void
     {
         $session = AuthService::requireRole('courier');
-        $statuses = ['picked_up' => 'in_transit', 'in_transit' => 'in_transit',
-                     'delivery_day' => 'in_transit', 'completed' => 'delivered', 'cancelled' => 'cancelled'];
+        $options = $this->orders->statusOptions();
+        $statuses = array_column($options, 'lifecycle_status', 'code');
         if (!isset($statuses[$phase])) throw new InvalidArgumentException('Choose a valid order status.');
         Database::beginTransaction();
         try {
@@ -214,7 +364,7 @@ class OrderService
             if (!in_array($order['order_status'], ['assigned', 'in_transit'], true)) {
                 throw new DomainException('This order can no longer be updated.');
             }
-            $ranks = ['initiated'=>0, 'picked_up'=>1, 'in_transit'=>2, 'delivery_day'=>3, 'completed'=>4];
+            $ranks = array_column($options, 'sort_order', 'code');
             if ($phase !== 'cancelled' && $ranks[$phase] < ($ranks[$order['courier_phase'] ?? 'initiated'] ?? 0)) {
                 throw new DomainException('The order cannot return to an earlier status.');
             }
@@ -222,7 +372,12 @@ class OrderService
                 && $order['expected_delivery_time'] > $this->courierNow()) {
                 throw new DomainException('Standard delivery cannot be completed before the earliest delivery time.');
             }
-            $this->orders->updateCourierStatus($orderId, (int) $session['courier_id'], $phase, $statuses[$phase], $this->courierNow());
+            $at = $this->courierNow();
+            if ($phase === 'completed') {
+                if (!$proof) throw new DomainException('Submit the proof of delivery to complete this order.');
+                $this->orders->storePod($orderId, $proof['photo'], $proof['signature'], $at, $proof['pickup']);
+            }
+            $this->orders->updateCourierStatus($orderId, (int) $session['courier_id'], $phase, $statuses[$phase], $at);
             Database::commit();
         } catch (Throwable $e) { Database::rollBack(); throw $e; }
     }

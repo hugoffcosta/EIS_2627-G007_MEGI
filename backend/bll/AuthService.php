@@ -49,6 +49,11 @@ class AuthService
         if ($_SESSION['role'] !== $role) {
             throw new RuntimeException('Access denied.', 403);
         }
+        if(in_array($role,['client','courier','company'],true)){
+            $sql=$role==='company'?'SELECT closed_at FROM company WHERE company_id=?':'SELECT closed_at FROM user WHERE user_id=?';
+            $stmt=Database::getConnection()->prepare($sql);$stmt->execute([$role==='company'?($_SESSION['company_id']??0):($_SESSION['user_id']??0)]);$account=$stmt->fetch();
+            if(!$account||$account['closed_at']!==null)throw new RuntimeException('This account is closed.',403);
+        }
         return $_SESSION;
     }
 
@@ -89,6 +94,7 @@ class AuthService
         }
 
         // 4. Confirmar que a conta é do tipo da página de login usada
+        if($user['closed_at']!==null)throw new RuntimeException('This account is closed.',403);
         if ($user['role'] !== $role) {
             $article = $role === 'admin' ? 'an' : 'a';
             throw new RuntimeException("This account is not $article $role account. Use the correct login page.");
@@ -160,6 +166,7 @@ class AuthService
         }
 
         $this->checkApproval($company['approval_status'], 'our staff');
+        if($company['closed_at']!==null)throw new RuntimeException('This account is closed.',403);
 
         // As empresas não têm user_id: guarda-se o company_id
         $this->startUserSession(null, 'company', $company['company_name'], $company['email'], [
@@ -317,6 +324,7 @@ class AuthService
         if (empty($_SESSION['role'])) {
             return null;
         }
+        self::requireRole($_SESSION['role']);
 
         if ($_SESSION['role'] === 'courier') {
             return $this->users->findCourierAccount((int) $_SESSION['user_id']);

@@ -15,5 +15,7 @@ define('DB_CHARSET', 'utf8mb4');
 // A chave secreta só existe aqui, no servidor: nunca é enviada para o browser.
 // ------------------------------------------------------------------
 define('MOCKGATEWAY_URL', 'https://mockgateway.com/api/base/stripe-bn4mbj');
-define('MOCKGATEWAY_KEY', '');
+$localConfig = is_file(__DIR__ . '/config.local.php') ? require __DIR__ . '/config.local.php' : [];
+define('MOCKGATEWAY_KEY', getenv('MOCKGATEWAY_KEY') ?: ($localConfig['mockgateway_key'] ?? ''));
+unset($localConfig);
 define('MOCKGATEWAY_CURRENCY', 'eur');
