@@ -68,34 +68,34 @@
                 </div>
 
                 <!-- BLOCO A: KPIS OPERACIONAIS (TONS VERDES E ALERTAS A VERMELHO) -->
-                <div class="dashboard-block-label">Core Operational Indicators</div>
+                <p id="dashboard-feedback" role="status" hidden></p><div class="dashboard-block-label">Core Operational Indicators</div>
                 <div class="kpi-grid">
                     <div class="kpi-card pro-green">
                         <div class="kpi-data">
                             <span class="kpi-category">Active Clients</span>
-                            <h3 id="kpi-clients">128</h3>
-                            <span class="kpi-trend positive"><i class="fa-solid fa-arrow-up"></i> +12% this month</span>
+                            <h3 id="kpi-clients">—</h3>
+                            <span class="kpi-trend positive" id="kpi-clients-trend">—</span>
                         </div>
                     </div>
                     <div class="kpi-card pro-green">
                         <div class="kpi-data">
                             <span class="kpi-category">Couriers on Duty</span>
-                            <h3 id="kpi-couriers">34</h3>
-                            <span class="kpi-trend positive">92% availability</span>
+                            <h3 id="kpi-couriers">—</h3>
+                            <span class="kpi-trend positive" id="kpi-couriers-trend">—</span>
                         </div>
                     </div>
                     <div class="kpi-card pro-green">
                         <div class="kpi-data">
                             <span class="kpi-category">Staff Members</span>
-                            <h3 id="kpi-staff">15</h3>
-                            <span class="kpi-trend alert">2 pending approval</span>
+                            <h3 id="kpi-staff">—</h3>
+                            <span class="kpi-trend alert" id="kpi-staff-trend">—</span>
                         </div>
                     </div>
                     <div class="kpi-card pro-green">
                         <div class="kpi-data">
                             <span class="kpi-category">Routes / Orders</span>
-                            <h3 id="kpi-routes">89</h3>
-                            <span class="kpi-trend positive">96.4% on time</span>
+                            <h3 id="kpi-routes">—</h3>
+                            <span class="kpi-trend positive" id="kpi-routes-trend">—</span>
                         </div>
                     </div>
                 </div>
@@ -106,28 +106,28 @@
                     <div class="kpi-card pro-financial">
                         <div class="kpi-data">
                             <span class="kpi-category">Gross Revenue (Billing)</span>
-                            <h3 id="fin-revenue">48,750.00 €</h3>
-                            <span class="kpi-trend positive"><i class="fa-solid fa-arrow-up"></i> +8.4% vs. previous period</span>
+                            <h3 id="fin-revenue">—</h3>
+                            <span class="kpi-trend positive" id="fin-revenue-trend">—</span>
                         </div>
                     </div>
                     <div class="kpi-card pro-financial">
                         <div class="kpi-data">
                             <span class="kpi-category">Average Order Value</span>
-                            <h3 id="fin-ticket">54.80 €</h3>
-                            <span class="kpi-trend positive">+2.10 € (B2B)</span>
+                            <h3 id="fin-ticket">—</h3>
+                            <span class="kpi-trend positive" id="fin-ticket-trend">—</span>
                         </div>
                     </div>
                     <div class="kpi-card pro-financial">
                         <div class="kpi-data">
-                            <span class="kpi-category">Staff Payroll (15)</span>
-                            <h3 id="fin-payroll">25,100.00 €</h3>
+                            <span class="kpi-category" id="fin-payroll-label">Staff Payroll (0)</span>
+                            <h3 id="fin-payroll">—</h3>
                             <span class="kpi-trend neutral">Fixed Monthly HR Cost</span>
                         </div>
                     </div>
                     <div class="kpi-card pro-financial">
                         <div class="kpi-data">
                             <span class="kpi-category">Net Operating Margin</span>
-                            <h3 id="fin-margin">28.4%</h3>
+                            <h3 id="fin-margin">—</h3>
                             <span class="kpi-trend positive">Target: &gt; 25%</span>
                         </div>
                     </div>
@@ -139,20 +139,20 @@
                     <div class="card pro-card">
                         <h3>Route &amp; Order Status</h3>
                         <div class="progress-group">
-                            <div class="progress-label"><span>Initiated</span> <strong id="stat-started">25%</strong></div>
-                            <div class="progress-bar-bg"><div class="progress-bar dark-green" id="bar-started" style="width: 25%;"></div></div>
+                            <div class="progress-label"><span>Initiated</span> <strong id="stat-started">0.0%</strong></div>
+                            <div class="progress-bar-bg"><div class="progress-bar dark-green" id="bar-started" style="width: 0%;"></div></div>
                         </div>
                         <div class="progress-group">
-                            <div class="progress-label"><span>In Progress</span> <strong id="stat-progress">50%</strong></div>
-                            <div class="progress-bar-bg"><div class="progress-bar mid-green" id="bar-progress" style="width: 50%;"></div></div>
+                            <div class="progress-label"><span>In Progress</span> <strong id="stat-progress">0.0%</strong></div>
+                            <div class="progress-bar-bg"><div class="progress-bar mid-green" id="bar-progress" style="width: 0%;"></div></div>
                         </div>
                         <div class="progress-group">
-                            <div class="progress-label"><span>Completed</span> <strong id="stat-completed">20%</strong></div>
-                            <div class="progress-bar-bg"><div class="progress-bar light-green" id="bar-completed" style="width: 20%;"></div></div>
+                            <div class="progress-label"><span>Completed</span> <strong id="stat-completed">0.0%</strong></div>
+                            <div class="progress-bar-bg"><div class="progress-bar light-green" id="bar-completed" style="width: 0%;"></div></div>
                         </div>
                         <div class="progress-group">
-                            <div class="progress-label"><span>Cancelled / Alert</span> <strong id="stat-canceled">5%</strong></div>
-                            <div class="progress-bar-bg"><div class="progress-bar red-alert" id="bar-canceled" style="width: 5%;"></div></div>
+                            <div class="progress-label"><span>Cancelled / Alert</span> <strong id="stat-canceled">0.0%</strong></div>
+                            <div class="progress-bar-bg"><div class="progress-bar red-alert" id="bar-canceled" style="width: 0%;"></div></div>
                         </div>
                     </div>
 
@@ -168,46 +168,40 @@
                         <div class="fin-bars-wrapper">
                             <div class="fin-bar-group">
                                 <div class="fin-bar-pair">
-                                    <div class="f-bar dark-g" style="height: 68%;"></div>
-                                    <div class="f-bar light-g" style="height: 52%;"></div>
+                                    <div class="f-bar dark-g" style="height: 0%;"></div>
+                                    <div class="f-bar light-g" style="height: 0%;"></div>
                                 </div>
-                                <span>Jul</span>
+                                <span>—</span>
                             </div>
                             <div class="fin-bar-group">
                                 <div class="fin-bar-pair">
-                                    <div class="f-bar dark-g" style="height: 75%;"></div>
-                                    <div class="f-bar light-g" style="height: 55%;"></div>
+                                    <div class="f-bar dark-g" style="height: 0%;"></div>
+                                    <div class="f-bar light-g" style="height: 0%;"></div>
                                 </div>
-                                <span>Aug</span>
+                                <span>—</span>
                             </div>
                             <div class="fin-bar-group">
                                 <div class="fin-bar-pair">
-                                    <div class="f-bar dark-g" style="height: 82%;"></div>
-                                    <div class="f-bar light-g" style="height: 58%;"></div>
+                                    <div class="f-bar dark-g" style="height: 0%;"></div>
+                                    <div class="f-bar light-g" style="height: 0%;"></div>
                                 </div>
-                                <span>Sep</span>
+                                <span>—</span>
                             </div>
                             <div class="fin-bar-group">
                                 <div class="fin-bar-pair">
-                                    <div class="f-bar dark-g" style="height: 92%;"></div>
-                                    <div class="f-bar light-g" style="height: 63%;"></div>
+                                    <div class="f-bar dark-g" style="height: 0%;"></div>
+                                    <div class="f-bar light-g" style="height: 0%;"></div>
                                 </div>
-                                <span>Oct</span>
+                                <span>—</span>
                             </div>
                         </div>
-                        <p class="chart-footer-note">Sustained growth in B2B routes.</p>
+                        <p class="chart-footer-note" id="financial-chart-note"></p>
                     </div>
 
                     <!-- 3. Resumo Operacional da Frota -->
                     <div class="card pro-card">
                         <h3>Fleet Distribution</h3>
-                        <ul class="stats-list">
-                            <li><span>Electric Bicycles</span> <strong>6</strong></li>
-                            <li><span>Motorcycles</span> <strong>12</strong></li>
-                            <li><span>Vans</span> <strong>11</strong></li>
-                            <li><span>Heavy Trucks</span> <strong>5</strong></li>
-                            <li class="highlight-stat"><span>Overall Efficiency</span> <strong>94%</strong></li>
-                        </ul>
+                        <ul class="stats-list" id="dashboard-fleet-list"><li class="highlight-stat"><span>Overall Efficiency</span><strong>0.0%</strong></li></ul>
                     </div>
                 </div>
             </section>
@@ -575,7 +569,7 @@
 
                             <div class="form-group">
                                 <label for="emp-salary">Monthly Base Salary (€) *</label>
-                                <input type="number" id="emp-salary" name="salary" value="2450.00" step="0.01" min="820" required>
+                                <input type="number" id="emp-salary" name="salary" value="0.00" step="0.01" min="0" required>
                                 <span class="error-text" id="error-salary"></span>
                             </div>
 
@@ -946,6 +940,6 @@
         </div>
     </footer>
 
-    <script src="admin.js"></script>
+    <script src="admin.js?v=20261206-live-dashboard-6"></script>
 </body>
 </html>

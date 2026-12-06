@@ -16,10 +16,10 @@ class VehicleDAL
     }
 
     /** true se já existir um veículo com esta matrícula. */
-    public function plateExists(string $plate): bool
+    public function plateExists(string $plate, int $exceptId = 0): bool
     {
-        $stmt = $this->db->prepare('SELECT 1 FROM vehicle WHERE license_plate = ?');
-        $stmt->execute([$plate]);
+        $stmt = $this->db->prepare('SELECT 1 FROM vehicle WHERE license_plate = ? AND vehicle_id <> ?');
+        $stmt->execute([$plate, $exceptId]);
         return (bool) $stmt->fetchColumn();
     }
 

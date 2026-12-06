@@ -1,3 +1,48 @@
+// Edit a rejected vehicle using the existing dashboard controls and SQL documents.
+window.openVehicleResubmission=async function(vehicleId,role,onSaved){
+    const response=await fetch('backend/api/auth.php?action=vehicle_resubmission&vehicle_id='+Number(vehicleId),{cache:'no-store'}),data=await response.json();
+    if(!response.ok||!data.ok)throw Error(data.error||'Could not load vehicle.');
+    const v=data.vehicle,documents=data.documents,removed=new Set();
+    const dialog=document.createElement('dialog');dialog.className=role==='company'?'company-dialog company-vehicle-registration-dialog':'courier-dialog';
+    const form=document.createElement('form'),title=document.createElement('h2'),grid=document.createElement('div');title.textContent='Resubmit Vehicle';grid.className=role==='company'?'company-vehicle-fields':'form-grid';
+    const fields=[['vehicle_type','Vehicle Type',v.type_name,['motorcycle','car','van','truck']],['brand','Brand',v.brand],['model','Model',v.model],['vehicle_color','Color',v.color],['vehicle_year','Year',v.year],['license_plate','License Plate',v.license_plate],['fuel_type','Fuel Type',v.fuel_type==='gasoline'?'petrol':v.fuel_type,['diesel','petrol','gas','electric','hybrid']],['max_weight','Maximum Weight (kg)',v.max_weight_kg],['max_volume','Maximum Volume (m³)',v.max_vol_m3]];
+    for(const [name,label,value,options] of fields){
+        const group=document.createElement('label'),caption=document.createElement('span'),input=document.createElement(options?'select':'input');group.className=role==='company'?'company-vehicle-field':'form-group';caption.textContent=label+' *';input.name='vehicles[0]['+name+']';input.required=true;
+        if(options)for(const value of options){const option=document.createElement('option');option.value=value;option.textContent=value==='petrol'?'Gasoline':value[0].toUpperCase()+value.slice(1);input.append(option);}
+        else{input.type=['vehicle_year','max_weight','max_volume'].includes(name)?'number':'text';if(input.type==='number'){input.min=name==='vehicle_year'?'2000':'0.01';input.step=name==='vehicle_year'?'1':'0.01';if(name==='vehicle_year')input.max='2026';}else input.maxLength=name==='license_plate'?10:name==='vehicle_color'?30:50;}
+        input.value=value??'';group.append(caption,input);grid.append(group);
+    }
+    const docs=document.createElement('div'),docTitle=document.createElement('h3');docTitle.textContent='Attached Documents';docs.append(docTitle);
+    for(const doc of documents){
+        const row=document.createElement('p'),link=document.createElement('a'),remove=document.createElement('button');link.href='backend/api/vehicle_document.php?id='+doc.document_id;link.target='_blank';link.rel='noopener';link.textContent=doc.file_name+' ('+doc.document_kind+')';remove.type='button';remove.className=role==='company'?'table-action':'remove-file-button';remove.textContent='Remove';
+        remove.addEventListener('click',()=>{if(removed.has(Number(doc.document_id))){removed.delete(Number(doc.document_id));remove.textContent='Remove';link.style.textDecoration='';}else{removed.add(Number(doc.document_id));remove.textContent='Undo removal';link.style.textDecoration='line-through';}});row.append(link,document.createTextNode(' '),remove);docs.append(row);
+    }
+    const uploads=document.createElement('div');uploads.className=grid.className;
+    for(const kind of ['registration','inspection','insurance']){
+        const label=document.createElement('div'),caption=document.createElement('span'),input=document.createElement('input'),choose=document.createElement('button'),summary=document.createElement('span'),clear=document.createElement('button');
+        label.className=role==='company'?'company-vehicle-field':'form-group';caption.textContent=kind[0].toUpperCase()+kind.slice(1)+' certificate';input.type='file';input.name='vehicles[0][vehicle_'+kind+'_document]';input.accept='.pdf,.jpg,.jpeg,.png';input.dataset.documentKind=kind;input.hidden=true;input.style.display='none';
+        choose.type='button';choose.className=role==='company'?'company-back-button':'back-button';choose.textContent='Choose file';choose.setAttribute('aria-label','Choose '+kind+' certificate');choose.addEventListener('click',()=>input.click());
+        summary.textContent='No file selected';summary.style.overflowWrap='anywhere';summary.setAttribute('aria-live','polite');
+        clear.type='button';clear.className=role==='company'?'table-action':'remove-file-button';clear.textContent='Remove new file';clear.hidden=true;
+        input.addEventListener('change',()=>{clear.hidden=!input.files.length;summary.textContent=input.files[0]?.name||'No file selected';});
+        clear.addEventListener('click',()=>{input.value='';clear.hidden=true;summary.textContent='No file selected';});label.append(caption,input,choose,summary,clear);uploads.append(label);
+    }
+    const feedback=document.createElement('p');feedback.className=role==='company'?'company-form-error':'profile-feedback';feedback.setAttribute('role','status');
+    const actions=document.createElement('div');actions.className=role==='company'?'company-dialog-actions':'dialog-actions';const cancel=document.createElement('button'),save=document.createElement('button');cancel.type='button';cancel.className=role==='company'?'company-back-button':'back-button';cancel.textContent='Cancel';save.type='submit';save.className=role==='company'?'company-primary-button':'next-button';save.textContent='Resubmit Vehicle';actions.append(cancel,save);
+    let busy=false;cancel.addEventListener('click',()=>{if(!busy)dialog.close();});dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();});dialog.addEventListener('close',()=>dialog.remove());
+    form.append(title,grid,docs,uploads,feedback,actions);dialog.append(form);document.body.append(dialog);dialog.showModal();
+    form.addEventListener('submit',async event=>{
+        event.preventDefault();if(busy||!form.reportValidity())return;
+        for(const input of uploads.querySelectorAll('input')){
+            if(!input.files.length&&!documents.some(doc=>doc.document_kind===input.dataset.documentKind&&!removed.has(Number(doc.document_id)))){feedback.textContent='Keep or upload the required '+input.dataset.documentKind+' certificate.';return;}
+        }
+        const body=new FormData(form);body.append('vehicle_id',String(vehicleId));body.append('remove_document_ids',JSON.stringify([...removed]));
+        busy=true;save.disabled=true;cancel.disabled=true;feedback.textContent='Submitting for staff review...';
+        try{const response=await fetch('backend/api/auth.php?action=resubmit_vehicle',{method:'POST',body}),result=await response.json();if(!response.ok||!result.ok)throw Error(result.error||'Could not resubmit vehicle.');dialog.close();await onSaved();}
+        catch(error){feedback.textContent=error.message;}finally{busy=false;save.disabled=false;cancel.disabled=false;}
+    });
+};
+
 // Database-backed profile helpers; no personal data is saved in browser storage.
 window.profileRequest=async function(action,data){
     const response=await fetch('backend/api/profile.php?action='+action,{cache:'no-store',...(data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{})});
@@ -103,6 +148,11 @@ try {
                 }catch(error){window.alert(error.message);}finally{courierVehicleRemoving=false;remove.disabled=false;}
             });
             capacity.append(document.createElement('br'),remove);
+        }
+        if(courierUser.company_id==null&&vehicle.approval_status==='rejected'&&!vehicle.deleted_at&&!vehicle.blocked_at){
+            const resubmit=document.createElement('button');resubmit.type='button';resubmit.className='remove-file-button';resubmit.textContent='Resubmit Vehicle';
+            resubmit.addEventListener('click',async()=>{try{await openVehicleResubmission(vehicle.vehicle_id,'courier',async()=>{location.hash='fleet';await refreshCourierFleet(true);window.dispatchEvent(new CustomEvent('cms:fleet-updated'));});}catch(error){window.alert(error.message);}});
+            capacity.append(document.createElement('br'),resubmit);
         }
         identity.append(badge,name,plate);card.append(identity,capacity);fleetList.append(card);
     }

@@ -341,9 +341,7 @@ function toggleDetailsMap(id, lat1, lon1, lat2, lon2, originName, destName) {
             <strong style="font-size:13px;">${esc(v.brand)} ${esc(v.model)} (${esc(v.year)}) - ${esc(Number(v.max_weight_kg))} kg / ${esc(Number(v.max_vol_m3))} m3</strong>
             <p style="margin:4px 0 8px 0;font-size:12px;color:#475569;">Type: ${esc(v.type_name)} | Fuel: ${esc(fuelNames[v.fuel_type] || v.fuel_type || '—')} | Color: ${esc(v.color || '—')} | Plate: ${esc(v.license_plate)}</p>
             <div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:8px;">
-                ${docButton('Registration', v.registration_doc)}
-                ${docButton('Insurance', v.insurance_expiry_doc)}
-                ${docButton('Inspection', v.inspection_expiry_doc)}
+                ${v.documents?.length?v.documents.map(doc=>docButton(doc.document_kind+' / '+doc.file_name,'backend/api/vehicle_document.php?id='+Number(doc.document_id))).join(''):docButton('Registration',v.registration_doc)+docButton('Insurance',v.insurance_expiry_doc)+docButton('Inspection',v.inspection_expiry_doc)}
             </div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12px;">
                 <label>Insurance valid until

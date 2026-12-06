@@ -61,6 +61,10 @@ class AuthService
             }
             if(!$account||$account['closed_at']!==null||($role==='courier'&&$account['account_status']!=='active'))throw new RuntimeException('This account is closed.',403);
         }
+        if($role==='staff'){
+            $q=Database::getConnection()->prepare('SELECT sp.approval_status,u.account_status,u.closed_at,u.blocked_at FROM staff_profile sp JOIN user u ON u.user_id=sp.user_id WHERE sp.staff_id=? AND u.user_id=?');$q->execute([$_SESSION['staff_id']??0,$_SESSION['user_id']??0]);$staff=$q->fetch();
+            if(!$staff||$staff['approval_status']!=='approved'||$staff['account_status']!=='active'||$staff['closed_at']!==null||$staff['blocked_at']!==null)throw new RuntimeException('Your staff account is not approved or is inactive.',403);
+        }
         return $_SESSION;
     }
 

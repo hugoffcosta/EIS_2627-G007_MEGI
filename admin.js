@@ -20,30 +20,15 @@ document.addEventListener('click', async event => {
   window.location.href = 'menu_administrative.html';
 });
 
-// --- BASE DE DADOS SIMULADA DOS 15 FUNCIONÁRIOS ---
-const employeesData = [
-    { id: 1, empCode: "#EMP-001", name: "Manuel Silva Fernandes", email: "manuel.silva@trustport.pt", phone: "912345678", nif: "123456789", nss: "12009876543", dob: "1984-05-14", role: "Platform Maintenance Technician", salary: 1950.00, iban: "PT50003300001234567890123", contractType: "sem_termo", vacationDays: 22, vacationTaken: 8, vacationDates: "05/05/2026 to 12/05/2026 (5 days) | 10/08/2026 to 24/08/2026 (9 days)" },
-    { id: 2, empCode: "#EMP-002", name: "Beatriz Maria Santos", email: "beatriz.santos@trustport.pt", phone: "923456789", nif: "214365879", nss: "12009876544", dob: "1990-11-20", role: "Logistics and Routes Manager", salary: 1850.00, iban: "PT50003300002345678901234", contractType: "sem_termo", vacationDays: 22, vacationTaken: 4, vacationDates: "01/06/2026 to 05/06/2026 (4 days)" },
-    { id: 3, empCode: "#EMP-003", name: "João Pedro Oliveira", email: "joao.oliveira@trustport.pt", phone: "934567890", nif: "235689147", nss: "12009876545", dob: "1988-03-15", role: "Traffic and GPS Coordinator", salary: 1650.00, iban: "PT50003300003456789012345", contractType: "sem_termo", vacationDays: 22, vacationTaken: 12, vacationDates: "01/08/2026 to 15/08/2026 (12 days)" },
-    { id: 4, empCode: "#EMP-004", name: "Carla Sofia Ribeiro", email: "carla.ribeiro@trustport.pt", phone: "965432109", nif: "247896325", nss: "12009876546", dob: "1993-07-22", role: "Customer Support Specialist", salary: 1350.00, iban: "PT50003300004567890123456", contractType: "a_termo_certo", vacationDays: 22, vacationTaken: 0, vacationDates: "No leave periods scheduled" },
-    { id: 5, empCode: "#EMP-005", name: "Rui Miguel Costa", email: "rui.costa@trustport.pt", phone: "918765432", nif: "258147369", nss: "12009876547", dob: "1982-09-30", role: "SOS Assistance and Safety Coordinator", salary: 1700.00, iban: "PT50003300005678901234567", contractType: "sem_termo", vacationDays: 22, vacationTaken: 10, vacationDates: "10/07/2026 to 24/07/2026 (10 days)" },
-    { id: 6, empCode: "#EMP-006", name: "Sofia Alexandre Martins", email: "sofia.martins@trustport.pt", phone: "929876543", nif: "269358147", nss: "12009876548", dob: "1995-12-05", role: "Sustainability Manager", salary: 1900.00, iban: "PT50003300006789012345678", contractType: "sem_termo", vacationDays: 22, vacationTaken: 7, vacationDates: "01/09/2026 to 09/09/2026 (7 days)" },
-    { id: 7, empCode: "#EMP-007", name: "Diogo José Pereira", email: "diogo.pereira@trustport.pt", phone: "931234567", nif: "271482935", nss: "12009876549", dob: "1986-04-18", role: "Onboarding and Partnerships Manager", salary: 1550.00, iban: "PT50003300007890123456789", contractType: "sem_termo", vacationDays: 22, vacationTaken: 14, vacationDates: "01/08/2026 to 18/08/2026 (14 days)" },
-    { id: 8, empCode: "#EMP-008", name: "Inês Filipa Neto", email: "ines.neto@trustport.pt", phone: "962345678", nif: "283917462", nss: "12009876550", dob: "1991-08-25", role: "Financial and Billing Analyst", salary: 1900.00, iban: "PT50003300008901234567890", contractType: "sem_termo", vacationDays: 22, vacationTaken: 6, vacationDates: "15/06/2026 to 22/06/2026 (6 days)" },
-    { id: 9, empCode: "#EMP-009", name: "Gonçalo André Carvalho", email: "goncalo.carvalho@trustport.pt", phone: "913456789", nif: "294826153", nss: "12009876551", dob: "1998-01-10", role: "Route Optimization Analyst", salary: 1250.00, iban: "PT50003300009012345678901", contractType: "a_termo_certo", vacationDays: 22, vacationTaken: 2, vacationDates: "02/01/2026 to 03/01/2026 (2 days)" },
-    { id: 10, empCode: "#EMP-010", name: "Mariana Rosa Pinho", email: "mariana.pinho@trustport.pt", phone: "924567890", nif: "215487369", nss: "12009876552", dob: "1992-06-12", role: "Human Resources Specialist", salary: 1600.00, iban: "PT50003300000123456789012", contractType: "sem_termo", vacationDays: 22, vacationTaken: 11, vacationDates: "10/08/2026 to 23/08/2026 (11 days)" },
-    { id: 11, empCode: "#EMP-011", name: "Tiago Alexandre Lopes", email: "tiago.lopes@trustport.pt", phone: "935678901", nif: "226598471", nss: "12009876553", dob: "1994-10-08", role: "Operational Support Specialist", salary: 1300.00, iban: "PT50003300011234567890123", contractType: "sem_termo", vacationDays: 22, vacationTaken: 13, vacationDates: "01/07/2026 to 16/07/2026 (13 days)" },
-    { id: 12, empCode: "#EMP-012", name: "Catarina Isabel Marques", email: "catarina.marques@trustport.pt", phone: "966789012", nif: "237609582", nss: "12009876554", dob: "1989-02-28", role: "Process Specialist and Designer", salary: 1800.00, iban: "PT50003300021234567890123", contractType: "sem_termo", vacationDays: 22, vacationTaken: 9, vacationDates: "01/09/2026 to 12/09/2026 (9 days)" },
-    { id: 13, empCode: "#EMP-013", name: "Nuno Miguel Henriques", email: "nuno.henriques@trustport.pt", phone: "917890123", nif: "248710693", nss: "12009876555", dob: "1987-07-04", role: "Systems / IT Developer", salary: 2200.00, iban: "PT50003300031234567890123", contractType: "sem_termo", vacationDays: 22, vacationTaken: 5, vacationDates: "20/04/2026 to 26/04/2026 (5 days)" },
-    { id: 14, empCode: "#EMP-014", name: "Patricia Alexandra Fonte", email: "patricia.fonte@trustport.pt", phone: "928901234", nif: "259821704", nss: "12009876556", dob: "1996-03-19", role: "Data and BI Analyst", salary: 1400.00, iban: "PT50003300041234567890123", contractType: "a_termo_certo", vacationDays: 22, vacationTaken: 15, vacationDates: "01/08/2026 to 20/08/2026 (15 days)" },
-    { id: 15, empCode: "#EMP-015", name: "Pedro Henrique Almeida", email: "pedro.almeida@trustport.pt", phone: "939012345", nif: "260932815", nss: "12009876557", dob: "1983-09-11", role: "Rapid SOS Assistance Technician", salary: 1500.00, iban: "PT50003300051234567890123", contractType: "sem_termo", vacationDays: 22, vacationTaken: 7, vacationDates: "05/10/2026 to 13/10/2026 (7 days)" }
-];
+// --- STAFF RECORDS LOADED FROM MYSQL // FUNCIONÁRIOS ---
+const employeesData = [];
 
 // ID do funcionário atualmente selecionado no formulário
 let currentEditingId = 1;
 
 // --- NAVEGAÇÃO ENTRE SEPARADORES (TABS) ---
 function switchTab(event, tabId) {
+    if(tabId==='dashboard')window.refreshAdminDashboard?.();
     if (event && event.preventDefault) {
         event.preventDefault(); // Evita que a página salte para o topo com o #
     }
@@ -123,7 +108,7 @@ function loadEmployeeData(empId) {
     document.getElementById('emp-dob').value = emp.dob;
     
     document.getElementById('emp-role').value = emp.role;
-    document.getElementById('emp-salary').value = emp.salary.toFixed(2);
+    document.getElementById('emp-salary').value = (emp.salary===null?'':emp.salary.toFixed(2));
     document.getElementById('emp-iban').value = emp.iban;
     document.getElementById('emp-contract-type').value = emp.contractType;
     
@@ -199,7 +184,7 @@ function removeStaffRow(rowId) {
 }
 
 // --- VALIDAÇÃO E COMUNICADO DE GUARDAR FUNCIONÁRIO ---
-function validateAndSubmitEmployee(event) {
+async function validateAndSubmitEmployee(event) {
     event.preventDefault();
     
     const nameInput = document.getElementById('emp-name');
@@ -240,8 +225,8 @@ function validateAndSubmitEmployee(event) {
     }
 
     // 5. Vencimento
-    if (parseFloat(salaryInput.value) < 820) {
-        showFieldError(salaryInput, 'error-salary', 'The salary cannot be below the minimum wage.');
+    if (!Number.isFinite(Number(salaryInput.value)) || Number(salaryInput.value)<0) {
+        showFieldError(salaryInput, 'error-salary', 'Enter a non-negative monthly salary.');
         isValid = false;
     }
 
@@ -250,6 +235,10 @@ function validateAndSubmitEmployee(event) {
         alertBox.innerHTML = '<i class="fa-solid fa-triangle-exclamation"></i> Please correct the form errors before saving.';
         alertBox.style.display = 'block';
     } else {
+        try{
+            const response=await fetch('backend/api/admin_metrics.php?action=salary',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({staff_id:Number(currentEditingId),monthly_salary:Number(salaryInput.value)})}),result=await response.json();
+            if(!response.ok||!result.ok)throw Error(result.error||'Could not save salary.');window.refreshAdminDashboard?.();
+        }catch(error){alertBox.className='alert-box error';alertBox.textContent=error.message;alertBox.style.display='block';return;}
         // Atualizar os dados do objeto em memória
         const emp = employeesData.find(e => e.id === currentEditingId);
         if (emp) {
@@ -449,6 +438,7 @@ function renderEmployeesTable() {
     if (!tableBody) return;
 
     tableBody.innerHTML = '';
+    const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
     employeesData.forEach(emp => {
         const formattedId = String(emp.id).padStart(3, '0');
@@ -457,14 +447,14 @@ function renderEmployeesTable() {
         const tr = document.createElement('tr');
         tr.innerHTML = `
             <td style="text-align: center; vertical-align: middle; padding: 4px;">
-                <img src="${photoPath}" alt="${emp.name}" style="width: 34px; height: 42px; object-fit: cover; border-radius: 4px; border: 1px solid #dce5df; display: block; margin: 0 auto;" onerror="this.src='https://ui-avatars.com/api/?name=${encodeURIComponent(emp.name)}&background=083e43&color=b9e6d2'">
+                <img src="${photoPath}" alt="${esc(emp.name)}" style="width: 34px; height: 42px; object-fit: cover; border-radius: 4px; border: 1px solid #dce5df; display: block; margin: 0 auto;" onerror="this.src='https://ui-avatars.com/api/?name=${encodeURIComponent(emp.name)}&background=083e43&color=b9e6d2'">
             </td>
             <td><strong>${emp.empCode}</strong></td>
-            <td>${emp.name}</td>
-            <td>${emp.role}</td>
-            <td>${emp.nif}</td>
-            <td>${emp.salary.toLocaleString('en-GB', { minimumFractionDigits: 2 })} €</td>
-            <td><span class="badge-status approved">${emp.vacationDays - emp.vacationTaken} Days</span></td>
+            <td>${esc(emp.name)}</td>
+            <td>${esc(emp.role)}</td>
+            <td>${esc(emp.nif||'?')}</td>
+            <td>${emp.salary===null?'\u2014':emp.salary.toLocaleString('en-GB', { minimumFractionDigits: 2 })} €</td>
+            <td><span class="badge-status approved">${emp.vacationDays===null?'\u2014':emp.vacationDays - emp.vacationTaken+' Days'}</span></td>
             <td>
                 <button class="btn-action edit" onclick="switchTab(null, 'profile'); loadEmployeeData(${emp.id});">
                     <i class="fa-solid fa-pen-to-square"></i> View / Edit
@@ -475,78 +465,42 @@ function renderEmployeesTable() {
     });
 }
 // --- DADOS DINÂMICOS DO DASHBOARD OPERACIONAL & FINANCEIRO ---
-const dashboardPeriods = {
-    today: {
-        routes: "24",
-        revenue: "1,890.00 €",
-        ticket: "52.50 €",
-        margin: "26.1%",
-        started: 35,
-        progress: 45,
-        completed: 18,
-        canceled: 2
-    },
-    week: {
-        routes: "56",
-        revenue: "12,420.00 €",
-        ticket: "55.20 €",
-        margin: "27.8%",
-        started: 20,
-        progress: 42,
-        completed: 34,
-        canceled: 4
-    },
-    month: {
-        routes: "89",
-        revenue: "48,750.00 €",
-        ticket: "54.80 €",
-        margin: "28.4%",
-        started: 25,
-        progress: 50,
-        completed: 20,
-        canceled: 5
-    }
+let dashboardPeriod='month',dashboardBusy=false,dashboardQueued=false;
+const dashboardMoney=value=>new Intl.NumberFormat('en-GB',{minimumFractionDigits:2,maximumFractionDigits:2}).format(Number(value)||0)+' \u20ac';
+const dashboardPercent=value=>(Number(value)||0).toFixed(1)+'%';
+function updateDashboardPeriod(period,btnElement){
+    if(!['today','week','month'].includes(period))return;dashboardPeriod=period;
+    document.querySelectorAll('.period-filter .filter-btn').forEach(button=>button.classList.remove('active'));btnElement?.classList.add('active');window.refreshAdminDashboard?.();
+}
+function syncPayrollKPI(){window.refreshAdminDashboard?.();}
+window.refreshAdminDashboard=async function(){
+    if(document.hidden)return;if(dashboardBusy){dashboardQueued=true;return;}dashboardBusy=true;
+    const period=dashboardPeriod,feedback=document.getElementById('dashboard-feedback');
+    try{
+        const response=await fetch('backend/api/admin_metrics.php?period='+period,{cache:'no-store'}),data=await response.json();
+        if(!response.ok||!data.ok)throw Error(data.error||'Could not load current dashboard metrics.');
+        if(period!==dashboardPeriod){dashboardQueued=true;return;}
+        const d=data.dashboard,c=d.core,f=d.financial;
+        const put=(id,value)=>{const element=document.getElementById(id);if(element)element.textContent=value;};
+        put('kpi-clients',c.active_clients);put('kpi-clients-trend',(c.clients_growth>0?'\u2191 +':c.clients_growth<0?'\u2193 ':'')+dashboardPercent(c.clients_growth)+' this month');
+        put('kpi-couriers',c.couriers_on_duty);put('kpi-couriers-trend',dashboardPercent(c.courier_availability)+' availability');
+        put('kpi-staff',c.staff_count);put('kpi-staff-trend',c.pending_staff+' pending approval');put('kpi-routes',c.orders_count);document.getElementById('kpi-routes').title=c.orders_count+' orders / '+c.routes_count+' routes in the selected period';put('kpi-routes-trend',dashboardPercent(c.on_time_percent)+' on time');
+        put('fin-revenue',dashboardMoney(f.revenue));put('fin-revenue-trend',(f.revenue_growth>0?'\u2191 +':f.revenue_growth<0?'\u2193 ':'')+dashboardPercent(f.revenue_growth)+' vs. previous month');
+        put('fin-ticket',dashboardMoney(f.average_order_value));put('fin-ticket-trend',(f.average_difference>=0?'+':'')+dashboardMoney(f.average_difference)+' vs. previous period');
+        put('fin-payroll',dashboardMoney(f.payroll));put('fin-payroll-label','Staff Payroll ('+c.staff_count+')');put('fin-margin',dashboardPercent(f.net_margin));
+        for(const [key,value] of Object.entries(d.statuses)){put('stat-'+key,dashboardPercent(value.percent));document.getElementById('bar-'+key).style.width=value.percent+'%';}
+        const groups=document.querySelectorAll('#dashboard .fin-bar-group');
+        d.months.forEach((month,index)=>{const group=groups[index];if(!group)return;group.querySelector('span').textContent=month.label;const bars=group.querySelectorAll('.f-bar');bars[0].style.height=month.revenue_height+'%';bars[1].style.height=month.costs_height+'%';bars[0].title=month.month+' Revenue: '+dashboardMoney(month.revenue);bars[1].title=month.month+' Costs: '+dashboardMoney(month.costs);group.setAttribute('aria-label',bars[0].title+'; '+bars[1].title);});
+        put('financial-chart-note',d.notes.financial);
+        const list=document.getElementById('dashboard-fleet-list');list.replaceChildren();
+        for(const category of d.fleet.categories){const row=document.createElement('li'),label=document.createElement('span'),count=document.createElement('strong');label.textContent=category.type[0].toUpperCase()+category.type.slice(1);count.textContent=category.count;row.append(label,count);list.append(row);}
+        const row=document.createElement('li'),label=document.createElement('span'),value=document.createElement('strong');row.className='highlight-stat';label.textContent='Overall Efficiency';value.textContent=dashboardPercent(d.fleet.efficiency);row.append(label,value);list.append(row);
+        document.getElementById('dashboard').dataset.updatedAt=d.generated_at;feedback.hidden=true;
+    }catch(error){feedback.textContent=error.message+' Displayed figures may be out of date.';feedback.hidden=false;}
+    finally{dashboardBusy=false;if(dashboardQueued){dashboardQueued=false;window.refreshAdminDashboard();}}
 };
-
-function updateDashboardPeriod(period, btnElement) {
-    const data = dashboardPeriods[period];
-    if (!data) return;
-
-    // Atualizar estado visual dos botões de filtro
-    document.querySelectorAll('.period-filter .filter-btn').forEach(btn => btn.classList.remove('active'));
-    if (btnElement) btnElement.classList.add('active');
-
-    // Atualizar KPIs
-    document.getElementById('kpi-routes').innerText = data.routes;
-    document.getElementById('fin-revenue').innerText = data.revenue;
-    document.getElementById('fin-ticket').innerText = data.ticket;
-    document.getElementById('fin-margin').innerText = data.margin;
-
-    // Atualizar Barras de Status das Rotas
-    document.getElementById('stat-started').innerText = `${data.started}%`;
-    document.getElementById('bar-started').style.width = `${data.started}%`;
-
-    document.getElementById('stat-progress').innerText = `${data.progress}%`;
-    document.getElementById('bar-progress').style.width = `${data.progress}%`;
-
-    document.getElementById('stat-completed').innerText = `${data.completed}%`;
-    document.getElementById('bar-completed').style.width = `${data.completed}%`;
-
-    document.getElementById('stat-canceled').innerText = `${data.canceled}%`;
-    document.getElementById('bar-canceled').style.width = `${data.canceled}%`;
-}
-
-// Calcular automaticamente o total da massa salarial dos 15 funcionários ao carregar
-function syncPayrollKPI() {
-    const totalSalary = employeesData.reduce((sum, emp) => sum + emp.salary, 0);
-    const payrollElem = document.getElementById('fin-payroll');
-    if (payrollElem) {
-        payrollElem.innerText = totalSalary.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
-    }
-}
-
-// Inicializar cálculo salarial assim que a página abre
-document.addEventListener('DOMContentLoaded', syncPayrollKPI);
+window.refreshAdminDashboard();setInterval(window.refreshAdminDashboard,3000);
+window.addEventListener('focus',window.refreshAdminDashboard);document.addEventListener('visibilitychange',()=>{if(!document.hidden)window.refreshAdminDashboard();});
 // ==========================================================
 // Sprint 2: STAFF APPROVALS LIGADO À BASE DE DADOS
 // Substitui as linhas de exemplo da tabela #staff-table pelo staff pendente
@@ -580,7 +534,7 @@ document.addEventListener('DOMContentLoaded', syncPayrollKPI);
     function render(staff) {
         tbody.innerHTML = staff.map(s => `
             <tr id="staff-row-${esc(s.staff_id)}">
-                <td>${esc(s.name)}</td>
+                <td>${esc(s.name)}<details><summary>Application details</summary>${[['Phone',s.phone],['NIF',s.nif],['Address',s.address],['Department',s.department],['Experience',s.experience],['Notes / Area of interest',s.notes],['Birth date',s.birth_date],['ID number',s.cc_number],['IBAN',s.iban]].filter(([,value])=>value).map(([label,value])=>`<p style="white-space:pre-wrap;overflow-wrap:anywhere"><strong>${esc(label)}:</strong> ${esc(value)}</p>`).join('')}${(s.documents||[]).map(doc=>`<p>${esc(doc.file_name)} (${esc(doc.mime_type)}) <a class="btn-action edit" target="_blank" rel="noopener" href="backend/api/staff_document.php?id=${Number(doc.document_id)}">View</a> <a class="btn-action edit" href="backend/api/staff_document.php?id=${Number(doc.document_id)}&download=1">Download</a></p>`).join('')}</details></td>
                 <td>${esc(s.email)}</td>
                 <td>${esc(s.nif || '—')}</td>
                 <td>${esc(String(s.created_at || '').slice(0, 10))}</td>
@@ -593,15 +547,17 @@ document.addEventListener('DOMContentLoaded', syncPayrollKPI);
         updateCounters(staff.length);
     }
 
+    let staffLoading=false,staffSignature=null;
     async function loadStaff() {
+        if(staffLoading||document.hidden)return;staffLoading=true;
         try {
-            const response = await fetch(`${API}?action=pending_staff`);
+            const response = await fetch(`${API}?action=pending_staff`,{cache:'no-store'});
             const data = await response.json();
             if (!response.ok || !data.ok) throw new Error(data.error || 'Could not load the staff requests.');
-            render(data.staff);
+            const next=JSON.stringify(data.staff);if(next!==staffSignature){render(data.staff);staffSignature=next;}
         } catch (error) {
             tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;padding:20px;color:#b91c1c;">${esc(error.message)}</td></tr>`;
-        }
+        } finally {staffLoading=false;}
     }
 
     async function decide(button) {
@@ -625,7 +581,11 @@ document.addEventListener('DOMContentLoaded', syncPayrollKPI);
             alert(staffAction === 'approve'
                 ? `Staff member "${name}" was approved successfully!`
                 : `The registration of "${name}" was rejected.`);
-            loadStaff();
+            if(staffAction==='approve'){
+                alert('Initial login password: '+result.default_password+'\nThe staff member can change it in My Account > Change Password.');
+                alert('Access credentials have been sent to '+result.email+'.');
+            }
+            loadStaff();window.refreshActiveStaff?.();window.refreshAdminDashboard?.();
         } catch (error) {
             alert('Could not reach the server. Check that Apache and MySQL are running in XAMPP.');
         } finally {
@@ -638,7 +598,7 @@ document.addEventListener('DOMContentLoaded', syncPayrollKPI);
         if (button) decide(button);
     });
 
-    loadStaff();
+    loadStaff();setInterval(loadStaff,3000);
 })();
 
 // --- O MEU PERFIL: o admin autenticado vê e altera os seus próprios dados (backend/api/profile.php) ---
@@ -793,11 +753,27 @@ document.addEventListener('DOMContentLoaded', syncPayrollKPI);
         event.preventDefault();if(busy||version===null||!form.reportValidity())return;
         const body={setting_id:version,...Object.fromEntries(keys.map(key=>[key,Number(field(key).value)]))};
         busy=true;fieldset.disabled=true;message('Saving pricing settings…');
-        try{const response=await fetch('backend/api/pricing.php',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),data=await response.json();if(!response.ok||!data.ok)throw Error(data.error||'Could not save pricing settings.');populate(data.pricing);message('Saved. New orders now use these rates and commission.','success');}
+        try{const response=await fetch('backend/api/pricing.php',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),data=await response.json();if(!response.ok||!data.ok)throw Error(data.error||'Could not save pricing settings.');populate(data.pricing);window.refreshAdminDashboard?.();message('Saved. New orders now use these rates and commission.','success');}
         catch(error){message(error.message,'error');}
         finally{busy=false;fieldset.disabled=false;}
     });
     document.querySelector('a[href="#pricing-settings"]').addEventListener('click',()=>{if(!dirty)load();});
     load();
     if(location.hash==='#pricing-settings')switchTab(null,'pricing-settings');
+})();
+
+// Active staff uses the same approved SQL accounts as authentication.
+(function(){
+ let busy=false,signature=null;
+ window.refreshActiveStaff=async()=>{
+  if(busy||document.hidden)return;busy=true;
+  try{
+   const response=await fetch('backend/api/auth.php?action=active_staff',{cache:'no-store'}),data=await response.json();if(!response.ok||!data.ok)throw Error(data.error||'Could not load active staff.');
+   const next=JSON.stringify(data.staff);if(next===signature)return;
+   employeesData.splice(0,employeesData.length,...data.staff.map(s=>({id:Number(s.staff_id),empCode:'#EMP-'+String(s.staff_id).padStart(3,'0'),name:s.name,email:s.email,phone:s.phone||'',nif:s.nif||'',nss:'',dob:s.birth_date||'',role:s.department||'Staff',salary:Number(s.monthly_salary)||0,iban:s.iban||'',contractType:'',vacationDays:null,vacationTaken:0,vacationDates:''})));
+   renderEmployeesTable();const dropdown=document.getElementById('select-employee-dropdown');if(dropdown){const selected=dropdown.value;dropdown.replaceChildren();for(const emp of employeesData){const option=document.createElement('option');option.value=emp.id;option.textContent=emp.empCode+' / '+emp.name;dropdown.append(option);}dropdown.value=selected;}
+   signature=next;
+  }catch(error){console.error(error);}finally{busy=false;}
+ };
+ window.refreshActiveStaff();setInterval(window.refreshActiveStaff,3000);
 })();

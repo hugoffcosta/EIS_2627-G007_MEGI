@@ -34,6 +34,18 @@ try {
     if ($method === 'POST' && $action === 'register_company_vehicle') {
         respond(201, ['ok' => true] + (new RegistrationService())->registerCompanyVehicles($_POST, $_FILES));
     }
+    if ($method === 'GET' && $action === 'vehicle_resubmission') {
+        respond(200,['ok'=>true]+(new RegistrationService())->vehicleForResubmission((int)($_GET['vehicle_id']??0)));
+    }
+    if ($method === 'POST' && $action === 'resubmit_vehicle') {
+        respond(200,['ok'=>true]+(new RegistrationService())->resubmitVehicle($_POST,$_FILES));
+    }
+    if ($method === 'POST' && $action === 'apply_staff') {
+        respond(201,['ok'=>true]+(new RegistrationService())->applyStaff($_POST,$_FILES));
+    }
+    if ($method === 'GET' && $action === 'active_staff') {
+        respond(200,['ok'=>true]+(new RegistrationService())->activeStaff());
+    }
     // ---- LOGIN ----
     if ($method === 'POST' && $action === 'login') {
         $data = json_decode(file_get_contents('php://input'), true) ?? [];

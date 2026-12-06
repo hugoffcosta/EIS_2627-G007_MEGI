@@ -296,13 +296,15 @@ class UserDAL
     /** Staff à espera de aprovação pelo admin. */
     public function findPendingStaff(): array
     {
-        return $this->db->query(
-            "SELECT sp.staff_id, sp.user_id, u.name, u.email, u.phone, u.nif, u.created_at, sp.approval_status
+        $rows = $this->db->query(
+            "SELECT sp.staff_id, sp.user_id, u.name, u.email, u.phone, u.nif, u.created_at, sp.approval_status,sp.address,sp.department,sp.experience,sp.notes,sp.birth_date,sp.cc_number,sp.iban,sp.application_source
              FROM staff_profile sp
              JOIN user u ON u.user_id = sp.user_id
              WHERE sp.approval_status = 'pending'
              ORDER BY u.created_at"
         )->fetchAll();
+        foreach($rows as &$row){$q=$this->db->prepare('SELECT document_id,file_name,mime_type,file_size FROM staff_document WHERE staff_id=? ORDER BY document_id');$q->execute([$row['staff_id']]);$row['documents']=$q->fetchAll();}
+        return $rows;
     }
 
     /** user_id de um membro do staff (para lhe enviar a notificação). */
@@ -315,14 +317,16 @@ class UserDAL
     }
 
     /** Aprova ou rejeita um membro do staff que ainda está pendente. Devolve true se mudou. */
-    public function setStaffApprovalStatus(int $staffId, string $status, int $adminId): bool
+    public function setStaffApprovalStatus(int $staffId, string $status, int $adminId, string $reason = ''): bool
     {
         $stmt = $this->db->prepare(
             "UPDATE staff_profile
-             SET approval_status = ?, approved_at = ?, admin_id = ?
+             SET approval_status = ?, approved_at = ?, admin_id = ?, rejected_at=?, rejection_reason=?
              WHERE staff_id = ? AND approval_status = 'pending'"
         );
-        $stmt->execute([$status, $status === 'approved' ? date('Y-m-d H:i:s') : null, $adminId, $staffId]);
-        return $stmt->rowCount() > 0;
+        $stmt->execute([$status, $status === 'approved' ? date('Y-m-d H:i:s') : null, $adminId, $status==='rejected'?date('Y-m-d H:i:s'):null,$status==='rejected'?$reason:null, $staffId]);
+        $changed=$stmt->rowCount()>0;
+        if($changed){$update=$this->db->prepare('UPDATE user u JOIN staff_profile sp ON sp.user_id=u.user_id SET u.account_status=? WHERE sp.staff_id=?');$update->execute([$status==='approved'?'active':'rejected',$staffId]);}
+        return $changed;
     }
     }

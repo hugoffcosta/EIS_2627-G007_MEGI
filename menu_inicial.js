@@ -360,11 +360,8 @@
   if (!document.querySelector('#quote-form')) return;
 const navigation = document.querySelector('#main-navigation');
 let language = document.documentElement.lang === 'pt' ? 'pt' : 'en';
-const homepageSampleMetrics = Object.freeze({
-  completedDeliveries: 12480,
-  approvedCarriers: 186,
-  registeredClients: 3420
-});
+let homepageMetrics = null;
+let homepageMetricsLoading = false;
 function setLanguage(value) {
   language = value;
   document.documentElement.lang = value;
@@ -657,7 +654,38 @@ setLanguage(document.documentElement.lang);
 function renderHomepageMetrics() {
   const formatter = new Intl.NumberFormat(language === 'pt' ? 'pt-PT' : 'en-GB');
   document.querySelectorAll('[data-metric]').forEach(element => {
-    element.textContent = formatter.format(homepageSampleMetrics[element.dataset.metric]);
+    element.textContent = homepageMetrics ? formatter.format(homepageMetrics[element.dataset.metric]) : '—';
+  });
+}
+
+async function loadHomepageMetrics() {
+  if(homepageMetricsLoading||document.hidden)return;
+  homepageMetricsLoading=true;
+  try {
+    const response=await fetch('backend/api/homepage_metrics.php',{cache:'no-store'}),data=await response.json();
+    if(!response.ok||!data.ok||!data.metrics||!['completedDeliveries','approvedCarriers','registeredClients'].every(key=>Number.isSafeInteger(data.metrics[key])&&data.metrics[key]>=0))throw Error('Statistics unavailable');
+    homepageMetrics=data.metrics;
+  } catch(error) { homepageMetrics=null; }
+  finally {homepageMetricsLoading=false;renderHomepageMetrics();}
+}
+loadHomepageMetrics();setInterval(loadHomepageMetrics,5000);
+window.addEventListener('focus',loadHomepageMetrics);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)loadHomepageMetrics();});
+
+const joinForm=document.querySelector('#join-form');
+if(joinForm){
+  const cv=joinForm.querySelector('[name="cv"]'),choose=document.createElement('button'),filename=document.createElement('span');
+  cv.hidden=true;cv.style.display='none';cv.required=false;choose.type='button';choose.className='pill-button';choose.textContent='Choose file';filename.textContent='No file selected';cv.after(choose,filename);choose.addEventListener('click',event=>{event.preventDefault();cv.click();});cv.addEventListener('change',()=>filename.textContent=cv.files[0]?.name||'No file selected');
+  joinForm.addEventListener('submit',async event=>{
+    event.preventDefault();if(joinForm.dataset.sending||!joinForm.reportValidity())return;
+    const status=document.querySelector('#join-status');if(!cv.files.length){status.textContent='Please upload your CV.';return;}
+    const body=new FormData(joinForm),button=joinForm.querySelector('[type="submit"]');joinForm.dataset.sending='1';button.disabled=true;status.textContent='Submitting...';
+    try{
+      const response=await fetch('backend/api/auth.php?action=apply_staff',{method:'POST',body}),data=await response.json();
+      if(!response.ok||!data.ok)throw Error(data.error||'Could not submit application.');
+      joinForm.reset();filename.textContent='No file selected';status.textContent='Your application was submitted successfully and is awaiting Administrator approval.';
+      window.alert('Your application has been submitted and is awaiting Administrator approval.');
+    }catch(error){status.textContent=error.message;}finally{delete joinForm.dataset.sending;button.disabled=false;}
   });
 }
 

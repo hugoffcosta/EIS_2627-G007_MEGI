@@ -281,6 +281,111 @@ class RegistrationService
         return ['vehicle_ids'=>$ids,'vehicles'=>count($ids),'status'=>'pending'];
     }
 
+    /** Only the owning company or independent courier may edit a rejected vehicle. */
+    private function rejectedVehicle(int $id, bool $lock = false): array
+    {
+        AuthService::startSession();$role=$_SESSION['role']??'';
+        if(!in_array($role,['company','courier'],true))throw new RuntimeException('Access denied.',403);
+        $session=AuthService::requireRole($role);$db=Database::getConnection();
+        if($role==='company'){
+            $q=$db->prepare('SELECT company_id FROM company WHERE company_id=? AND approval_status=\'approved\' AND account_status=\'active\' AND closed_at IS NULL AND blocked_at IS NULL'.($lock?' FOR UPDATE':''));$q->execute([$session['company_id']]);
+        }else{
+            $q=$db->prepare('SELECT courier_id FROM courier_profile WHERE courier_id=? AND company_id IS NULL AND approval_status=\'approved\' AND removed_at IS NULL AND blocked_at IS NULL'.($lock?' FOR UPDATE':''));$q->execute([$session['courier_id']]);
+        }
+        if(!$q->fetch())throw new RuntimeException('Only active vehicle owners can resubmit vehicles.',403);
+        $q=$db->prepare('SELECT * FROM vehicle WHERE vehicle_id=?'.($lock?' FOR UPDATE':''));$q->execute([$id]);$v=$q->fetch();
+        $owned=$v&&$role==='company'&&$v['company_id']!==null&&(int)$v['company_id']===(int)$session['company_id'];
+        if($v&&$role==='courier'&&$v['company_id']===null){
+            $q=$db->prepare('SELECT courier_id FROM courier_vehicle WHERE vehicle_id=? AND is_active=1');$q->execute([$id]);$owners=$q->fetchAll(PDO::FETCH_COLUMN);
+            $owned=count($owners)===1&&(int)$owners[0]===(int)$session['courier_id'];
+        }
+        if(!$owned)throw new RuntimeException('This vehicle does not belong to your account.',403);
+        if($v['approval_status']!=='rejected'||$v['deleted_at']!==null||$v['blocked_at']!==null||$v['operational_status']==='blocked')throw new DomainException('Only rejected vehicles can be resubmitted.');
+        return $v;
+    }
+
+    public function vehicleForResubmission(int $id): array
+    {
+        $vehicle=$this->rejectedVehicle($id);
+        $q=Database::getConnection()->prepare('SELECT document_id,document_kind,file_name,mime_type,file_size FROM vehicle_document WHERE vehicle_id=? ORDER BY document_id');$q->execute([$id]);
+        return ['vehicle'=>$vehicle,'documents'=>$q->fetchAll()];
+    }
+
+    public function resubmitVehicle(array $post,array $files): array
+    {
+        $id=filter_var($post['vehicle_id']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+        if(!$id)throw new InvalidArgumentException('Invalid vehicle.');
+        $this->rejectedVehicle($id);
+        $read=$this->readVehicles($post,$files,$id);
+        if(count($read)!==1)throw new InvalidArgumentException('Resubmit one vehicle at a time.');
+        $v=$this->saveVehicleDocuments($read)[0];
+        $remove=json_decode($post['remove_document_ids']??'[]',true);
+        if(!is_array($remove)||count($remove)>100)throw new InvalidArgumentException('Invalid document selection.');
+        foreach($remove as $doc)if(!is_int($doc)||$doc<1)throw new InvalidArgumentException('Invalid document ID.');
+        $db=Database::getConnection();$db->beginTransaction();
+        try{
+            $this->rejectedVehicle($id,true);
+            $q=$db->prepare("SELECT 1 FROM route_order ro JOIN route r ON r.route_id=ro.route_id JOIN route_vehicle rv ON rv.route_id=r.route_id JOIN orders o ON o.order_id=ro.order_id WHERE rv.vehicle_id=? AND r.route_status IN ('initiated','in_progress') AND o.order_status IN ('assigned','in_transit','failed','rto') LIMIT 1");$q->execute([$id]);
+            if($q->fetch())throw new DomainException('A vehicle in service cannot be resubmitted.');
+            $q=$db->prepare('SELECT document_id,document_kind FROM vehicle_document WHERE vehicle_id=? FOR UPDATE');$q->execute([$id]);$docs=$q->fetchAll();
+            $ids=array_map('intval',array_column($docs,'document_id'));
+            if(array_diff($remove,$ids))throw new InvalidArgumentException('A selected document does not belong to this vehicle.');
+            foreach($remove as $doc){$q=$db->prepare('DELETE FROM vehicle_document WHERE vehicle_id=? AND document_id=?');$q->execute([$id,$doc]);}
+            $dal=new VehicleDocumentDAL();
+            foreach(['registration_doc'=>'registration','inspection_doc'=>'inspection','insurance_doc'=>'insurance'] as $field=>$kind)if(is_array($v[$field]))$dal->store($id,$kind,$v[$field]);
+            $q=$db->prepare('SELECT document_id,document_kind FROM vehicle_document WHERE vehicle_id=? ORDER BY document_id');$q->execute([$id]);$refs=[];
+            foreach($q->fetchAll() as $doc)$refs[$doc['document_kind']]='backend/api/vehicle_document.php?id='.$doc['document_id'];
+            foreach(['registration','inspection','insurance'] as $kind)if(!isset($refs[$kind]))throw new InvalidArgumentException('Keep or upload the required '.$kind.' certificate.');
+            $q=$db->prepare("UPDATE vehicle SET type_name=?,license_plate=?,brand=?,model=?,color=?,year=?,fuel_type=?,max_weight_kg=?,max_vol_m3=?,registration_doc=?,inspection_expiry_doc=?,insurance_expiry_doc=?,approval_status='pending',operational_status='inactive',rejected_at=NULL,rejection_reason=NULL,approved_at=NULL,staff_id=NULL,insurance_expiry_date=NULL,inspection_expiry_date=NULL WHERE vehicle_id=?");
+            $q->execute([$v['type_name'],$v['license_plate'],$v['brand'],$v['model'],$v['color'],$v['year'],$v['fuel_type'],$v['max_weight_kg'],$v['max_vol_m3'],$refs['registration'],$refs['inspection'],$refs['insurance'],$id]);
+            $db->commit();return ['vehicle_id'=>$id,'status'=>'pending'];
+        }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+    }
+
+    public function applyStaff(array $post,array $files): array
+    {
+        $values=[];
+        foreach(['name'=>100,'email'=>100,'phone'=>20,'address'=>255,'nif'=>9,'department'=>120,'experience'=>5000,'notes'=>2000] as $key=>$max){
+            $value=$post[$key]??'';if(!is_string($value)||mb_strlen($value)>$max)throw new InvalidArgumentException('Invalid '.$key.'.');$values[$key]=trim($value);
+        }
+        if($values['name']===''||!filter_var($values['email'],FILTER_VALIDATE_EMAIL)||!preg_match('/^\+?[0-9 ()-]{9,20}$/D',$values['phone']))throw new InvalidArgumentException('Enter your name, a valid email and phone number.');
+        if($values['nif']!==''&&!preg_match('/^[0-9]{9}$/D',$values['nif']))throw new InvalidArgumentException('NIF must contain nine digits.');
+        // Pending accounts cannot log in; the administrator activates these initial credentials.
+        $password='123456';
+        if($this->users->findByEmail($values['email']))throw new DomainException('This email is already registered.');
+        $file=$files['cv']??null;
+        if(!$file||($file['error']??-1)!==UPLOAD_ERR_OK||!is_uploaded_file($file['tmp_name']))throw new InvalidArgumentException('Upload your CV.');
+        $size=filesize($file['tmp_name']);$extension=strtolower(pathinfo($file['name'],PATHINFO_EXTENSION));$mime=(new finfo(FILEINFO_MIME_TYPE))->file($file['tmp_name']);
+        $types=['pdf'=>['application/pdf'],'doc'=>['application/msword','application/CDFV2','application/x-ole-storage'],'docx'=>['application/vnd.openxmlformats-officedocument.wordprocessingml.document','application/zip']];
+        if(!$size||$size>5*1024*1024||!isset($types[$extension])||!in_array($mime,$types[$extension],true))throw new InvalidArgumentException('Upload a valid PDF, DOC or DOCX CV up to 5 MB.');
+        if($extension==='docx'){
+            try {
+                // Phar reads the ZIP directory without extracting files to disk.
+                $archive=new PharData($file['tmp_name'],0,null,Phar::ZIP);
+                $valid=isset($archive['[Content_Types].xml'])&&isset($archive['word/document.xml']);
+                unset($archive);
+            } catch(Throwable $e) { $valid=false; }
+            if(!$valid)throw new InvalidArgumentException('Invalid DOCX file.');
+        }
+        $mime=['pdf'=>'application/pdf','doc'=>'application/msword','docx'=>'application/vnd.openxmlformats-officedocument.wordprocessingml.document'][$extension];
+        $content=file_get_contents($file['tmp_name']);if($content===false)throw new RuntimeException('Could not read the CV.');
+        $db=Database::getConnection();$db->beginTransaction();
+        try{
+            $uid=$this->users->createUser(['username'=>$this->generateUsername($values['email']),'email'=>$values['email'],'password_hash'=>password_hash($password,PASSWORD_DEFAULT),'name'=>$values['name'],'phone'=>$values['phone'],'nif'=>$values['nif']?:null,'role'=>'staff']);
+            $q=$db->prepare("UPDATE user SET account_status='pending' WHERE user_id=?");$q->execute([$uid]);
+            $q=$db->prepare("INSERT INTO staff_profile(user_id,address,department,experience,notes,application_source,approval_status) VALUES (?,?,?,?,?,'join_our_team','pending')");$q->execute([$uid,$values['address']?:null,$values['department']?:null,$values['experience']?:null,$values['notes']?:null]);$sid=(int)$db->lastInsertId();
+            $q=$db->prepare('INSERT INTO staff_document(staff_id,file_name,mime_type,file_size,sha256,content) VALUES (?,?,?,?,?,?)');$q->execute([$sid,basename(str_replace('\\','/',$file['name'])),$mime,$size,hash('sha256',$content),$content]);
+            $db->commit();return ['staff_id'=>$sid,'status'=>'pending'];
+        }catch(PDOException $e){if($db->inTransaction())$db->rollBack();if($e->getCode()==='23000')throw new DomainException('This email or NIF is already registered.');throw $e;}
+        catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
+    }
+
+    public function activeStaff(): array
+    {
+        AuthService::requireRole('admin');
+        return ['staff'=>Database::getConnection()->query("SELECT sp.staff_id,u.name,u.email,u.phone,u.nif,sp.birth_date,sp.iban,sp.department,sp.address,sp.monthly_salary FROM staff_profile sp JOIN user u ON u.user_id=sp.user_id WHERE sp.approval_status='approved' AND u.account_status='active' AND u.closed_at IS NULL AND u.blocked_at IS NULL ORDER BY u.name")->fetchAll()];
+    }
+
     /** Password: 8+ caracteres, uma maiúscula e um número (igual ao formulário). */
     private function validatePassword(string $password, string $confirm): void
     {
@@ -296,7 +401,7 @@ class RegistrationService
      * Lê os veículos do formulário (vehicles[0][brand], vehicles[1][brand], ...).
      * Cartões vazios são ignorados. Devolve só os dados já validados.
      */
-    private function readVehicles(array $post, array $files): array
+    private function readVehicles(array $post, array $files, int $exceptId = 0): array
     {
         $result = [];
         $plates = [];
@@ -331,7 +436,7 @@ class RegistrationService
             if (in_array($plate, $plates, true)) {
                 throw new InvalidArgumentException("Vehicle $n: this licence plate is repeated in the request.");
             }
-            if ($this->vehicles->plateExists($plate)) {
+            if ($this->vehicles->plateExists($plate, $exceptId)) {
                 throw new DomainException("Vehicle $n: there is already a vehicle with the licence plate $plate.");
             }
             if (($v['brand'] ?? '') === '' || ($v['model'] ?? '') === '') {
@@ -593,6 +698,7 @@ class RegistrationService
     {
         $today = date('Y-m-d');
         foreach ($vehicles as &$v) {
+            $docs=Database::getConnection()->prepare('SELECT document_id,document_kind,file_name,mime_type,file_size FROM vehicle_document WHERE vehicle_id=? ORDER BY document_id');$docs->execute([(int)$v['vehicle_id']]);$v['documents']=$docs->fetchAll();
             foreach (['insurance', 'inspection'] as $field) {
                 $date = $v[$field . '_expiry_date'];
                 $v[$field . '_status'] = !$date ? 'missing' : ($date < $today ? 'expired' : 'ok');
@@ -625,17 +731,26 @@ class RegistrationService
         }
         $status = $decision === 'approve' ? 'approved' : 'rejected';
         $reason = trim($reason);
+        if(mb_strlen($reason)>1000)throw new InvalidArgumentException('Use no more than 1000 characters for the rejection reason.');
 
         Database::beginTransaction();
         try {
-            if (!$this->users->setStaffApprovalStatus($staffId, $status, $adminId)) {
+            if (!$this->users->setStaffApprovalStatus($staffId, $status, $adminId, $reason)) {
                 throw new DomainException('This request was already handled or no longer exists.');
+            }
+            $credentials=[];
+            if($status==='approved'){
+                $db=Database::getConnection();
+                $q=$db->prepare('UPDATE user u JOIN staff_profile sp ON sp.user_id=u.user_id SET u.password_hash=? WHERE sp.staff_id=?');$q->execute([password_hash('123456',PASSWORD_DEFAULT),$staffId]);
+                $q=$db->prepare('UPDATE staff_profile SET credentials_email_simulated_at=NOW() WHERE staff_id=?');$q->execute([$staffId]);
+                $q=$db->prepare('SELECT u.email FROM user u JOIN staff_profile sp ON sp.user_id=u.user_id WHERE sp.staff_id=?');$q->execute([$staffId]);
+                $credentials=['default_password'=>'123456','credentials_email_simulated'=>true,'email'=>$q->fetchColumn()];
             }
             $this->users->createNotification($this->users->findStaffUserId($staffId), null, 'approval', $status === 'approved'
                 ? 'Your staff registration was approved. You can now log in.'
                 : 'Your staff registration was not approved.' . ($reason !== '' ? " Reason: $reason" : ''));
             Database::commit();
-            return ['status' => $status];
+            return ['status' => $status]+$credentials;
         } catch (Throwable $e) {
             Database::rollBack();
             throw $e;

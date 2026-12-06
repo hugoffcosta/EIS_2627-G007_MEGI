@@ -313,7 +313,7 @@ class OrderService
                 if ($incident) throw new DomainException('An SOS is already open for this delivery.');
                 $stmt=$db->prepare('INSERT INTO sos_incident(route_id,incident_type,incident_description,incident_address,delivery_outlook) VALUES (?,?,?,?,?)');
                 $stmt->execute([$route['route_id'],$types[$category],$category . "\n" . $data['description'],$data['address'],$outlook]);
-                if ($outlook === 'can_complete_delayed') $this->notifyIncidentClient((int)$order['client_id'], 'delivery_delay', "A encomenda ORD-$id tem um atraso previsto. O estafeta informou que consegue concluir a entrega com atraso. A equipa TrustPort está a acompanhar a situação.");
+                if ($outlook === 'can_complete_delayed') $this->notifyIncidentClient((int)$order['client_id'], 'delivery_delay', "Order ORD-$id is expected to be delayed. The courier has reported that they can complete the delivery with a delay. The TrustPort team is monitoring the situation.");
             } else {
                 if (!$incident) throw new DomainException('This delivery has no open SOS.');
                 if (isset($data['incident_id']) && (int)$data['incident_id'] !== (int)$incident['incident_id']) throw new DomainException('The SOS changed. Refresh the list before choosing an action.');
@@ -325,7 +325,7 @@ class OrderService
                 $stmt=$db->prepare("UPDATE route SET route_status='cancelled',completed_at=? WHERE route_id=?");$stmt->execute([$at,$route['route_id']]);
                 $stmt=$db->prepare('UPDATE route_vehicle SET end_time=? WHERE route_id=? AND end_time IS NULL');$stmt->execute([$at,$route['route_id']]);
                 $stmt=$db->prepare("UPDATE orders SET order_status='paid',courier_phase=NULL,status_updated_at=? WHERE order_id=?");$stmt->execute([$at,$id]);
-                $this->notifyIncidentClient((int)$order['client_id'], 'delivery_reallocation', "A encomenda ORD-$id teve um imprevisto e será atribuída a um novo estafeta. A TrustPort está a tratar da reatribuição.");
+                $this->notifyIncidentClient((int)$order['client_id'], 'delivery_reallocation', "Order ORD-$id encountered an unexpected issue and will be assigned to a new courier. TrustPort is arranging the reassignment.");
                 // The paid state makes this order available again without charging the client again.
                 }
             }

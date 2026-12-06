@@ -832,3 +832,32 @@ ALTER TABLE sos_incident ADD COLUMN IF NOT EXISTS resolution_action ENUM('return
 -- Courier delivery outlook and durable client notification state.
 ALTER TABLE sos_incident ADD COLUMN IF NOT EXISTS delivery_outlook ENUM('can_complete','can_complete_delayed','cannot_complete') NULL;
 ALTER TABLE notification_center ADD COLUMN IF NOT EXISTS read_at DATETIME NULL, ADD COLUMN IF NOT EXISTS dismissed_at DATETIME NULL;
+
+-- Careers applications and full CV storage for administrator review.
+ALTER TABLE staff_profile ADD COLUMN IF NOT EXISTS address VARCHAR(255) NULL,
+ ADD COLUMN IF NOT EXISTS department VARCHAR(120) NULL,
+ ADD COLUMN IF NOT EXISTS experience TEXT NULL,
+ ADD COLUMN IF NOT EXISTS notes TEXT NULL,
+ ADD COLUMN IF NOT EXISTS application_source VARCHAR(40) NULL,
+ ADD COLUMN IF NOT EXISTS rejected_at DATETIME NULL,
+ ADD COLUMN IF NOT EXISTS rejection_reason VARCHAR(1000) NULL;
+CREATE TABLE IF NOT EXISTS staff_document (
+ document_id INT AUTO_INCREMENT PRIMARY KEY, staff_id INT NOT NULL,
+ file_name VARCHAR(255) NOT NULL,mime_type VARCHAR(100) NOT NULL,file_size INT NOT NULL,
+ sha256 CHAR(64) NOT NULL,content LONGBLOB NOT NULL,created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ FOREIGN KEY(staff_id) REFERENCES staff_profile(staff_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+UPDATE user u JOIN staff_profile sp ON sp.user_id=u.user_id SET u.account_status=CASE sp.approval_status WHEN 'approved' THEN 'active' WHEN 'rejected' THEN 'rejected' ELSE 'pending' END WHERE u.role='staff' AND u.closed_at IS NULL AND u.blocked_at IS NULL;
+
+-- Audit the demonstrative credentials email after administrator approval.
+ALTER TABLE staff_profile ADD COLUMN IF NOT EXISTS credentials_email_simulated_at DATETIME NULL;
+
+-- Administrator dashboard: monthly salaries and recorded operating expenses.
+ALTER TABLE staff_profile ADD COLUMN IF NOT EXISTS monthly_salary DECIMAL(12,2) NOT NULL DEFAULT 0.00;
+CREATE TABLE IF NOT EXISTS operating_cost (
+ cost_id INT AUTO_INCREMENT PRIMARY KEY,cost_date DATE NOT NULL,
+ amount DECIMAL(12,2) NOT NULL,description VARCHAR(255) NOT NULL,
+ admin_id INT NULL,created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ FOREIGN KEY(admin_id) REFERENCES admin_profile(admin_id) ON DELETE SET NULL,
+ INDEX(cost_date)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
