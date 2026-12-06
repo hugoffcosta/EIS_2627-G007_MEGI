@@ -125,8 +125,8 @@ class VehicleDAL
              LEFT JOIN courier_profile cp ON cp.courier_id = cv.courier_id
              LEFT JOIN user u             ON u.user_id = cp.user_id
              WHERE v.approval_status = 'pending' AND v.deleted_at IS NULL
-               AND ( (v.company_id IS NOT NULL AND c.approval_status = 'approved' AND c.closed_at IS NULL)
-                  OR (v.company_id IS NULL AND cp.approval_status = 'approved' AND cp.removed_at IS NULL AND u.closed_at IS NULL AND u.account_status='active') )
+               AND ( (v.company_id IS NOT NULL AND c.approval_status = 'approved' AND c.closed_at IS NULL AND c.account_status='active' AND c.blocked_at IS NULL)
+                  OR (v.company_id IS NULL AND cp.approval_status = 'approved' AND cp.removed_at IS NULL AND cp.blocked_at IS NULL AND u.closed_at IS NULL AND u.account_status='active') )
              ORDER BY v.created_at"
         )->fetchAll();
     }
@@ -159,7 +159,8 @@ class VehicleDAL
                  insurance_expiry_date  = COALESCE(?, insurance_expiry_date),
                  inspection_expiry_date = COALESCE(?, inspection_expiry_date),
                  operational_status = ?
-             WHERE vehicle_id = ? AND approval_status = 'pending' AND deleted_at IS NULL"
+             WHERE vehicle_id = ? AND approval_status = 'pending' AND deleted_at IS NULL AND blocked_at IS NULL
+               AND (company_id IS NULL OR EXISTS(SELECT 1 FROM company c WHERE c.company_id=vehicle.company_id AND c.account_status='active' AND c.blocked_at IS NULL))"
         );
         $approved = $status === 'approved';
         $stmt->execute([

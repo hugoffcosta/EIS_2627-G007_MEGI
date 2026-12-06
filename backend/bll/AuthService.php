@@ -50,8 +50,15 @@ class AuthService
             throw new RuntimeException('Access denied.', 403);
         }
         if(in_array($role,['client','courier','company'],true)){
-            $sql=$role==='company'?'SELECT closed_at FROM company WHERE company_id=?':'SELECT closed_at,account_status FROM user WHERE user_id=?';
+            $sql=$role==='company'?'SELECT closed_at,account_status,blocked_at FROM company WHERE company_id=?':'SELECT closed_at,account_status,blocked_at FROM user WHERE user_id=?';
             $stmt=Database::getConnection()->prepare($sql);$stmt->execute([$role==='company'?($_SESSION['company_id']??0):($_SESSION['user_id']??0)]);$account=$stmt->fetch();
+            if($account&&($account['closed_at']!==null||$account['account_status']==='inactive'))throw new RuntimeException('This account has been closed.',403);
+            if($account&&($account['account_status']==='blocked'||$account['blocked_at']!==null))throw new RuntimeException('This account is blocked. Contact TrustPort Staff.',403);
+            if($role==='courier'){
+                $parent=Database::getConnection()->prepare('SELECT c.account_status,c.blocked_at,c.closed_at FROM courier_profile cp JOIN company c ON c.company_id=cp.company_id WHERE cp.user_id=?');$parent->execute([$_SESSION['user_id']??0]);$company=$parent->fetch();
+                if($company&&($company['account_status']==='inactive'||$company['closed_at']!==null))throw new RuntimeException('Your company account has been closed.',403);
+                if($company&&($company['account_status']==='blocked'||$company['blocked_at']!==null))throw new RuntimeException('Your company account is blocked. Contact TrustPort Staff.',403);
+            }
             if(!$account||$account['closed_at']!==null||($role==='courier'&&$account['account_status']!=='active'))throw new RuntimeException('This account is closed.',403);
         }
         return $_SESSION;
@@ -94,6 +101,8 @@ class AuthService
         }
 
         // 4. Confirmar que a conta é do tipo da página de login usada
+        if($user['closed_at']!==null||$user['account_status']==='inactive')throw new RuntimeException('This account has been closed.',403);
+        if($user['account_status']==='blocked'||$user['blocked_at']!==null)throw new RuntimeException('This account is blocked. Contact TrustPort Staff.',403);
         if($user['closed_at']!==null)throw new RuntimeException('This account is closed.',403);
         if ($user['role'] !== $role) {
             $article = $role === 'admin' ? 'an' : 'a';
@@ -165,6 +174,8 @@ class AuthService
             throw new RuntimeException('Incorrect email or password.');
         }
 
+        if($company['closed_at']!==null||$company['account_status']==='inactive')throw new RuntimeException('This account has been closed.',403);
+        if ($company['account_status']==='blocked'||$company['blocked_at']!==null)throw new RuntimeException('This company account is blocked. Contact TrustPort Staff.',403);
         $this->checkApproval($company['approval_status'], 'our staff');
         if($company['closed_at']!==null)throw new RuntimeException('This account is closed.',403);
 

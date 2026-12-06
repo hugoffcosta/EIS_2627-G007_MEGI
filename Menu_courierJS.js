@@ -17,6 +17,35 @@ window.addProfileFields=function(form,fields){
 window.profileExtraData=form=>Object.fromEntries(Array.from(form.querySelectorAll('[data-profile-extra]')).map(input=>[input.name,input.value]));
 window.fillProfileExtras=function(form,profile){for(const input of form.querySelectorAll('[data-profile-extra]'))input.value=input.type==='password'?'':profile[input.name]||'';};
 
+// Closure belongs to the authenticated account and never uses browser-stored identity.
+window.setupAccountClosure=function(root,role,independent=false){
+    if(!root||root.querySelector('[data-account-danger-zone]'))return;
+    const zone=document.createElement('section');zone.dataset.accountDangerZone='';zone.style.cssText='margin-top:24px;padding-top:16px;border-top:1px solid var(--line);';
+    const title=document.createElement('h3');title.textContent='Danger Zone';
+    const notice=document.createElement('p');notice.textContent='Permanently close your account.';
+    const open=document.createElement('button');open.type='button';open.className='back-button';open.textContent='Close Account';open.style.cssText='background:var(--danger);border-color:var(--danger);color:var(--white);';
+    const dialog=document.createElement('dialog');dialog.className=role==='company'?'company-dialog':'courier-dialog';
+    dialog.setAttribute('aria-labelledby','close-account-title');
+    const form=document.createElement('form'),heading=document.createElement('h2');heading.id='close-account-title';heading.textContent='Close Account';
+    const warning=document.createElement('p');warning.textContent='This action is permanent. Your account will be closed and you will be signed out.'+(role==='company'?' All affiliated courier accounts will also be closed and company vehicles retired.':independent?' Your personal vehicles will also be retired.':'');
+    const group=document.createElement('div');group.className='form-group';const label=document.createElement('label'),reason=document.createElement('textarea');reason.id='close-account-reason';reason.name='reason';reason.maxLength=1000;reason.rows=3;label.htmlFor=reason.id;label.textContent='Reason (optional)';group.append(label,reason);
+    const error=document.createElement('p');error.className='field-error';error.setAttribute('role','status');
+    const actions=document.createElement('div');actions.className='dialog-actions';
+    const cancel=document.createElement('button');cancel.type='button';cancel.className='back-button';cancel.textContent='Cancel';
+    const confirm=document.createElement('button');confirm.type='submit';confirm.className='next-button';confirm.textContent='Close Account';confirm.style.cssText='background:var(--danger);border-color:var(--danger);color:var(--white);';
+    let saving=false;
+    cancel.addEventListener('click',()=>{if(!saving)dialog.close();});
+    dialog.addEventListener('cancel',event=>{if(saving)event.preventDefault();});
+    open.addEventListener('click',()=>{reason.value='';error.textContent='';dialog.showModal();});
+    form.addEventListener('submit',async event=>{
+        event.preventDefault();if(saving||!form.reportValidity())return;
+        saving=true;confirm.disabled=true;cancel.disabled=true;error.textContent='';
+        try{const result=await profileRequest('close',{confirmed:true,reason:reason.value.trim()});window.location.replace(result.redirect);}
+        catch(failure){error.textContent=failure.message;saving=false;confirm.disabled=false;cancel.disabled=false;}
+    });
+    actions.append(cancel,confirm);form.append(heading,warning,group,error,actions);dialog.append(form);document.body.append(dialog);zone.append(title,notice,open);root.append(zone);
+};
+
 (async () => {
 'use strict';
 document.documentElement.style.visibility = 'hidden';
@@ -38,11 +67,16 @@ const profileValues = {name:courierUser.name,email:courierUser.email,phone:couri
 document.querySelectorAll('[data-value]').forEach(node => {if(Object.hasOwn(profileValues,node.dataset.value))node.textContent=profileValues[node.dataset.value]||'';});
 function paintCourierPhoto(){if(courierUser.photo_url)document.querySelectorAll('[data-photo]').forEach(image=>{image.src=courierUser.photo_url+(courierUser.photo_url.includes('?')?'&':'?')+'v='+Date.now();image.hidden=false;image.previousElementSibling?.setAttribute('hidden','');});}
 paintCourierPhoto();
-async function refreshCourierFleet(){
+setupAccountClosure(document.getElementById('profile'),'courier',courierUser.company_id==null);
+let courierFleetGeneration=0,courierVehicleRemoving=false;
+async function refreshCourierFleet(force=false){
+if(courierVehicleRemoving&&force!==true)return;
+const generation=++courierFleetGeneration;
 const fleetList=document.querySelector('.fleet-list');
 try {
     const response=await fetch('backend/api/orders.php?action=fleet',{cache:'no-store'}),data=await response.json();
     if(!response.ok||!data.ok)throw Error(data.error||'Could not load your fleet.');
+    if(generation!==courierFleetGeneration)return;
     fleetList.replaceChildren();
     for(const vehicle of data.vehicles){
         const card=document.createElement('article');card.className='fleet-vehicle';
@@ -53,10 +87,27 @@ try {
         const plate=document.createElement('p');plate.className='plate';plate.textContent=vehicle.license_plate;
         const badge=document.createElement('span');badge.className='status-badge';badge.textContent=vehicle.approval_status;
         const capacity=document.createElement('p');capacity.className='vehicle-capacity';capacity.textContent=vehicle.max_weight_kg+' kg · '+vehicle.max_vol_m3+' m³';
+        if(courierUser.company_id==null&&vehicle.approval_status==='approved'&&vehicle.operational_status!=='inactive'){
+            const remove=document.createElement('button');remove.type='button';remove.className='remove-file-button';remove.textContent='Remove Vehicle';
+            remove.addEventListener('click',async()=>{
+                if(courierVehicleRemoving)return;
+                if(!window.confirm('Remove '+vehicle.license_plate+'? The vehicle will be deactivated and its delivery history preserved.'))return;
+                const reason=window.prompt('Reason for removal:','Removed by independent courier');if(reason===null)return;
+                if(!reason.trim()){window.alert('Please provide a reason for removal.');return;}
+                courierVehicleRemoving=true;remove.disabled=true;
+                try{
+                    const response=await fetch('backend/api/fleet.php?action=remove_vehicle',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({vehicle_id:vehicle.vehicle_id,reason:reason.trim()})}),result=await response.json();
+                    if(!response.ok||!result.ok)throw Error(result.error||'Could not remove your vehicle.');
+                    courierFleetGeneration++;card.remove();window.dispatchEvent(new CustomEvent('cms:fleet-updated'));
+                    await refreshCourierFleet(true);
+                }catch(error){window.alert(error.message);}finally{courierVehicleRemoving=false;remove.disabled=false;}
+            });
+            capacity.append(document.createElement('br'),remove);
+        }
         identity.append(badge,name,plate);card.append(identity,capacity);fleetList.append(card);
     }
     if(!data.vehicles.length)fleetList.textContent='No vehicles are assigned to your account or company.';
-} catch(error){fleetList.textContent=error.message;}
+} catch(error){if(generation===courierFleetGeneration)fleetList.textContent=error.message;}
 window.dispatchEvent(new CustomEvent('cms:fleet-updated'));
 }
 await refreshCourierFleet();
@@ -1382,7 +1433,7 @@ document.addEventListener('click', async event => {
         if(heading) { heading.tabIndex=-1;heading.focus({preventScroll:true}); }
     });
     incidentForm.noValidate=true;
-    incidentForm.addEventListener('submit',event=>{
+    incidentForm.addEventListener('submit',async event=>{
         event.preventDefault();
         for(const field of incidentForm.querySelectorAll('[required]')) {
             field.setCustomValidity(!field.value.trim()?'This field is required.':'');
@@ -1390,19 +1441,48 @@ document.addEventListener('click', async event => {
         const active=state().activeOrders.some(item=>item.order.id===incidentOrder.value);
         if(incidentOrder.value && !active)incidentOrder.setCustomValidity('Select an active order.');
         if(!incidentForm.reportValidity())return;
-        incidentForm.incidentRequest={
-            orderId:incidentOrder.value,
-            category:$('incident-category').value,
-            address:$('incident-address').value.trim(),
-            description:$('incident-description').value.trim(),
-            submittedAt:new Date().toISOString()
-        };
-        incidentForm.querySelector('[role="status"]').textContent='';
-        sosNotification.hidden=false;
-        $('sos-success-message').textContent='Your SOS request has been submitted successfully.';
-        notify({type:'sos',title:'SOS request submitted',message:`Incident reported for ${incidentOrder.value}.`,target:'orders',orderId:incidentOrder.value});
-        location.hash='home';
+        if (incidentForm.dataset.sending) return;
+        incidentForm.dataset.sending='1';
+        const button=incidentForm.querySelector('[type="submit"]'),feedback=incidentForm.querySelector('[role="status"]');
+        button.disabled=true;feedback.textContent='Submitting SOS...';
+        try {
+            const orderId=incidentOrder.value;
+            const response=await fetch('backend/api/orders.php?action=sos',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({order_id:Number(orderId.replace('ORD-','')),category:$('incident-category').value,delivery_outlook:$('incident-outlook').value,address:$('incident-address').value,description:$('incident-description').value})});
+            const result=await response.json();
+            if(!response.ok||!result.ok)throw Error(result.error||'Could not submit SOS.');
+            feedback.textContent='';sosNotification.hidden=false;
+            $('sos-success-message').textContent='Your SOS request has been submitted successfully.';
+            notify({type:'sos',title:'SOS request submitted',message:`Incident reported for ${orderId}.`,target:'orders',orderId});
+            location.hash='home';
+        } catch(error) {feedback.textContent=error.message;}
+        finally {delete incidentForm.dataset.sending;button.disabled=false;}
     });
+    const sosHistory=el('div',''),sosHistoryHeading=el('h3','','SOS history');
+    incidentForm.after(sosHistoryHeading,sosHistory);
+    let sosHistoryLoading=false,sosHistorySignature=null;
+    async function loadSosHistory(){
+        if(sosHistoryLoading||document.hidden)return;sosHistoryLoading=true;
+        try{
+            const response=await fetch('backend/api/orders.php?action=courier_sos',{cache:'no-store'}),data=await response.json();
+            if(!response.ok||!data.ok)throw Error(data.error||'Could not load SOS history.');
+            const signature=JSON.stringify(data.incidents);if(signature===sosHistorySignature)return;
+            const fragment=document.createDocumentFragment();
+            const assessments={can_complete:'Can complete',can_complete_delayed:'Can complete with a delay',cannot_complete:'Cannot complete'};
+            for(const incident of data.incidents){
+                const card=el('div','form-group'),heading=el('strong','',`ORD-${incident.order_id} / SOS-${incident.incident_id}`);
+                card.append(heading);
+                for(const text of [`Reported: ${incident.reported_at}`,`Assessment: ${assessments[incident.delivery_outlook]||'Not provided'}`,`Location: ${incident.incident_address||'Not provided'}`,incident.incident_description,`Status: ${incident.status}`,incident.resolution_action?`Staff decision: ${incident.resolution_action==='continue_delivery'?'Continue with current courier':'Return to pending'} / ${incident.staff_name||'Staff'} / ${incident.resolved_at}`:'Awaiting staff decision']){
+                    const line=el('p','',text);line.style.whiteSpace='pre-wrap';card.append(line);
+                }
+                fragment.append(card);
+            }
+            if(!data.incidents.length)fragment.append(el('p','','No SOS incidents reported.'));
+            sosHistory.replaceChildren(fragment);sosHistorySignature=signature;
+        }catch(error){if(sosHistorySignature===null)sosHistory.textContent=error.message;}
+        finally{sosHistoryLoading=false;}
+    }
+    loadSosHistory();setInterval(loadSosHistory,3000);
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)loadSosHistory();});
     const deliveryRoute=createDeliveryRoute();
     function createDeliveryRoute() {
         const services={geocode:'https://photon.komoot.io/api/',route:'https://router.project-osrm.org/route/v1/driving/',tiles:'https://tile.openstreetmap.org/{z}/{x}/{y}.png'};

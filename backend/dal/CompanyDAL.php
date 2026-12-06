@@ -21,7 +21,7 @@ class CompanyDAL
     public function findByEmail(string $email): ?array
     {
         $stmt = $this->db->prepare(
-            'SELECT company_id, company_code, company_name, email, password_hash, approval_status, closed_at
+            'SELECT company_id, company_code, company_name, email, password_hash, approval_status, closed_at, account_status, blocked_at
              FROM company
              WHERE email = ?'
         );
@@ -35,7 +35,7 @@ class CompanyDAL
     public function findByCode(string $code): ?array
     {
         $stmt = $this->db->prepare(
-            'SELECT company_id, company_code, company_name, approval_status, closed_at
+            'SELECT company_id, company_code, company_name, approval_status, closed_at, account_status, blocked_at
              FROM company
              WHERE company_code = ?'
         );
@@ -127,7 +127,7 @@ class CompanyDAL
         $active=$this->db->prepare("SELECT cp.courier_id FROM courier_profile cp JOIN user u ON u.user_id=cp.user_id
             WHERE cp.company_id=? AND cp.approval_status='approved' AND cp.removed_at IS NULL
               AND u.account_status='active' AND u.closed_at IS NULL");$active->execute([$companyId]);
-        $activeVehicles=$this->db->prepare("SELECT vehicle_id FROM vehicle WHERE company_id=? AND approval_status='approved' AND deleted_at IS NULL AND operational_status<>'inactive'");$activeVehicles->execute([$companyId]);
+        $activeVehicles=$this->db->prepare("SELECT vehicle_id FROM vehicle WHERE company_id=? AND approval_status='approved' AND deleted_at IS NULL AND operational_status NOT IN ('inactive','blocked') AND blocked_at IS NULL");$activeVehicles->execute([$companyId]);
         return ['vehicles'=>$vehicles,'couriers'=>$couriers,'orders'=>$orders,
             'active_courier_ids'=>array_map('intval',$active->fetchAll(PDO::FETCH_COLUMN)),
             'active_vehicle_ids'=>array_map('intval',$activeVehicles->fetchAll(PDO::FETCH_COLUMN))];

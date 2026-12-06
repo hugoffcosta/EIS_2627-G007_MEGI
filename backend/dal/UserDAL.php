@@ -26,7 +26,7 @@ class UserDAL
     public function findByEmail(string $email): ?array
     {
         $stmt = $this->db->prepare(
-            'SELECT user_id, username, email, password_hash, name, phone, nif, role, created_at, closed_at, account_status
+            'SELECT user_id, username, email, password_hash, name, phone, nif, role, created_at, closed_at, account_status, blocked_at
              FROM user
              WHERE email = ?'
         );
@@ -251,7 +251,7 @@ class UserDAL
              FROM courier_profile cp
              JOIN user u ON u.user_id = cp.user_id
              LEFT JOIN company c ON c.company_id = cp.company_id
-             WHERE cp.approval_status = 'pending' AND cp.removed_at IS NULL AND u.closed_at IS NULL
+             WHERE cp.approval_status = 'pending' AND cp.removed_at IS NULL AND cp.blocked_at IS NULL AND u.closed_at IS NULL AND (cp.company_id IS NULL OR (c.account_status='active' AND c.blocked_at IS NULL))
              ORDER BY u.created_at"
         )->fetchAll();
     }
@@ -269,7 +269,7 @@ class UserDAL
     public function setCourierApprovalStatus(int $courierId, string $status, int $staffId): bool
     {
         $guard=$this->db->prepare("SELECT cp.courier_id FROM courier_profile cp JOIN user u ON u.user_id=cp.user_id
-            WHERE cp.courier_id=? AND cp.approval_status='pending' AND cp.removed_at IS NULL AND u.closed_at IS NULL FOR UPDATE");
+            WHERE cp.courier_id=? AND cp.approval_status='pending' AND cp.removed_at IS NULL AND cp.blocked_at IS NULL AND u.closed_at IS NULL AND u.account_status<>'blocked' AND (cp.company_id IS NULL OR EXISTS(SELECT 1 FROM company c WHERE c.company_id=cp.company_id AND c.account_status='active' AND c.blocked_at IS NULL)) FOR UPDATE");
         $guard->execute([$courierId]);if(!$guard->fetchColumn())return false;
         $stmt = $this->db->prepare(
             "UPDATE courier_profile

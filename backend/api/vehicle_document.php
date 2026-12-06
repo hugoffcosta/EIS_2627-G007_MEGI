@@ -7,6 +7,7 @@ header('Cache-Control: private, no-store');
 header('X-Content-Type-Options: nosniff');
 try {
     if (empty($_SESSION['role'])) { http_response_code(401); exit('Not authenticated.'); }
+    AuthService::requireRole($_SESSION['role']);
     $documents = new VehicleDocumentDAL();
     $document = $documents->find((int) ($_GET['document_id'] ?? $_GET['id'] ?? 0));
     if (!$document) { http_response_code(404); exit('Document not found.'); }
@@ -23,6 +24,7 @@ try {
     echo $content;
 } catch (Throwable $e) {
     error_log('Vehicle document error: ' . $e->getMessage());
-    http_response_code(500);
-    echo 'Could not load the document.';
+    $status=in_array($e->getCode(),[401,403],true)?$e->getCode():500;
+    http_response_code($status);
+    echo $status===500?'Could not load the document.':$e->getMessage();
 }

@@ -226,78 +226,7 @@
                             <th>Reception Time</th>
                         </tr>
                     </thead>
-                    <tbody id="tbody-tickets">
-                        
-                        <!-- Ticket 1 -->
-                        <tr class="main-row" onclick="toggleDetails('details-ticket1')">
-                            <td style="font-weight: 600; color: #64748b;">#TK-9021</td>
-                            <td><span class="badge ticket-pending">Awaiting Reply</span></td>
-                            <td><strong>Sofia Tavares</strong> (sofia.t@email.com)</td>
-                            <td>Address error on order ORD-7392</td>
-                            <td><span class="priority-high">High / Urgent</span></td>
-                            <td>2 hours ago</td>
-                        </tr>
-                        <tr class="details-row" id="details-ticket1">
-                            <td colspan="6" style="padding: 0;">
-                                <div class="details-content" style="align-items: flex-start;">
-                                    <div class="details-column" style="flex: 1.2;">
-                                        <h4>Message History</h4>
-                                        <div style="display: flex; gap: 15px; align-items: flex-start;">
-                                            <div style="width: 40px; height: 40px; background-color: #e2e8f0; border-radius: 50%; display: flex; justify-content: center; align-items: center; font-weight: bold; color: #475569;">ST</div>
-                                            <div style="flex: 1;">
-                                                <p style="margin: 0; font-size: 12px; color: #64748b; font-weight: 600;">Sofia Tavares submitted via Website:</p>
-                                                <div class="ticket-message-box">
-                                                    "Good afternoon. I placed an order this morning, but I just noticed I put the wrong door number. It is number 45 and not 54 on Rua Brito Capelo. Can you notify the courier before he arrives at the location? Thank you very much and sorry for the inconvenience!"
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
-                                    <div class="details-column" style="flex: 1; border-left: 1px solid #e2e8f0; padding-left: 30px;">
-                                        <h4>Send Reply (Helpdesk)</h4>
-                                        <p style="font-size: 12px; color: #64748b;">The reply will be sent to: <strong>sofia.t@email.com</strong></p>
-                                        <textarea class="form-control" rows="5" placeholder="Write your professional reply here..."></textarea>
-                                        <button class="btn btn-send" style="width:100%" onclick="replyTicket(this, 'details-ticket1')">Send Reply Email</button>
-                                    </div>
-                                </div>
-                            </td>
-                        </tr>
-
-                        <!-- Ticket 2 -->
-                        <tr class="main-row" onclick="toggleDetails('details-ticket2')">
-                            <td style="font-weight: 600; color: #64748b;">#TK-8954</td>
-                            <td><span class="badge ticket-resolved">Resolved</span></td>
-                            <td><strong>Jorge Mendes</strong> (Store XYZ)</td>
-                            <td>Question about corporate partnership proposal</td>
-                            <td><span class="priority-normal">Normal</span></td>
-                            <td>Yesterday, 14:00</td>
-                        </tr>
-                        <tr class="details-row" id="details-ticket2">
-                            <td colspan="6" style="padding: 0;">
-                                <div class="details-content" style="align-items: flex-start; opacity: 0.85;">
-                                    <div class="details-column">
-                                        <h4>Message History</h4>
-                                        <div style="display: flex; gap: 15px; align-items: flex-start;">
-                                            <div style="width: 40px; height: 40px; background-color: #e2e8f0; border-radius: 50%; display: flex; justify-content: center; align-items: center; font-weight: bold; color: #475569;">JM</div>
-                                            <div style="flex: 1;">
-                                                <p style="margin: 0; font-size: 12px; color: #64748b; font-weight: 600;">Jorge Mendes submitted via Website:</p>
-                                                <div class="ticket-message-box">
-                                                    "I would like to know what rates apply to a retail company that needs to ship about 50 packages a day through your logistics platform."
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
-                                    <div class="details-column" style="border-left: 1px solid #e2e8f0; padding-left: 30px;">
-                                        <h4>Team Resolution (Yesterday, 16:30)</h4>
-                                        <div style="background-color: #f0fdf4; border: 1px solid #bbf7d0; padding: 15px; border-radius: 8px; font-size: 13px; color: #166534;">
-                                            <strong>Replied by: Ana Ribeiro</strong><br><br>
-                                            "Dear Jorge, thank you for reaching out.<br><br>For volumes exceeding 30 shipments/day, we have a Corporate package with a 15% discount on base rates. Attached is the PDF with our B2B pricing table..."
-                                        </div>
-                                    </div>
-                                </div>
-                            </td>
-                        </tr>
-
-                    </tbody>
+                    <tbody id="tbody-tickets"><tr><td colspan="6">Loading questions...</td></tr></tbody>
                 </table>
             </div>
         </div>

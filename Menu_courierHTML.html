@@ -348,6 +348,16 @@
 <p id="incident-order-hint" class="field-hint" aria-live="polite"></p>
 </div>
 <div class="form-group full-width">
+<label for="incident-outlook">Can you complete this order? *</label>
+<select id="incident-outlook" name="delivery_outlook" required>
+<option value="">Select an option</option>
+<option value="can_complete">I can complete the order</option>
+<option value="can_complete_delayed">I can complete the order with a delay</option>
+<option value="cannot_complete">I cannot complete the order</option>
+</select>
+<p class="field-hint">Staff will review the incident and make the final decision.</p>
+</div>
+<div class="form-group full-width">
 <label for="incident-address">Exact SOS address *</label>
 <input type="text" id="incident-address" name="address" maxlength="300" autocomplete="off" aria-describedby="incident-address-hint" placeholder="Street, building number, postal code and city" required>
 <p id="incident-address-hint" class="field-hint">Enter the exact location where assistance is needed.</p>

@@ -62,6 +62,9 @@ class OrderService
 
         Database::beginTransaction();
         try {
+            $guard=Database::getConnection()->prepare('SELECT closed_at FROM user WHERE user_id=? FOR UPDATE');$guard->execute([(int)$session['user_id']]);$account=$guard->fetch();
+            if(!$account||$account['closed_at']!==null)throw new DomainException('This account has been closed.');
+
             $orderId = $this->orders->createOrder([
                 'client_id'              => $clientId,
                 'pickup_address'         => $order['pickup_address'],
@@ -286,17 +289,95 @@ class OrderService
         return $this->orders->statusOptions();
     }
 
+    /** Persist an SOS or return its assignment to the paid dispatch queue. */
+    public function incidentAction(array $data, bool $requeue = false, bool $continue = false): void
+    {
+        $staffDecision = $requeue || $continue;
+        $session = AuthService::requireRole($staffDecision ? 'staff' : 'courier');
+        $id = filter_var($data['order_id'] ?? null, FILTER_VALIDATE_INT, ['options'=>['min_range'=>1]]);
+        if (!$id) throw new InvalidArgumentException('Choose a valid order.');
+        $category = $data['category'] ?? '';
+        $types = ['Vehicle issue'=>'breakdown','Delivery delay'=>'other','Damaged parcel'=>'other','Other'=>'other'];
+        if (!$staffDecision && (!is_string($category) || !isset($types[$category]) || !is_string($data['address'] ?? null) || trim($data['address']) === '' || mb_strlen($data['address']) > 500 || !is_string($data['description'] ?? null) || trim($data['description']) === '' || mb_strlen($data['description']) > 3000)) throw new InvalidArgumentException('Enter the incident type, location and description.');
+        $outlook = $data['delivery_outlook'] ?? null;
+        if (!$staffDecision && (!is_string($outlook) || !in_array($outlook,['can_complete','can_complete_delayed','cannot_complete'],true))) throw new InvalidArgumentException('Choose whether you can complete this order.');
+        $db = Database::getConnection(); $db->beginTransaction();
+        try {
+            $order = $this->orders->lockOrder($id);
+            if (!$order || !in_array($order['order_status'], ['assigned','in_transit','failed','rto'], true) || $this->orders->findPod($id)) throw new DomainException('This order is no longer an active delivery.');
+            $stmt = $db->prepare("SELECT r.* FROM route r JOIN route_order ro ON ro.route_id=r.route_id WHERE ro.order_id=? AND r.route_status IN ('initiated','in_progress') ORDER BY r.route_id DESC LIMIT 1 FOR UPDATE");
+            $stmt->execute([$id]); $route=$stmt->fetch();
+            if (!$route || (!$staffDecision && (int)$route['courier_id'] !== (int)$session['courier_id'])) throw new DomainException('This order is not assigned to you or has already been reallocated.');
+            $stmt=$db->prepare("SELECT incident_id FROM sos_incident WHERE route_id=? AND status IN ('open','in_progress') FOR UPDATE");$stmt->execute([$route['route_id']]);$incident=$stmt->fetch();
+            if (!$staffDecision) {
+                if ($incident) throw new DomainException('An SOS is already open for this delivery.');
+                $stmt=$db->prepare('INSERT INTO sos_incident(route_id,incident_type,incident_description,incident_address,delivery_outlook) VALUES (?,?,?,?,?)');
+                $stmt->execute([$route['route_id'],$types[$category],$category . "\n" . $data['description'],$data['address'],$outlook]);
+                if ($outlook === 'can_complete_delayed') $this->notifyIncidentClient((int)$order['client_id'], 'delivery_delay', "A encomenda ORD-$id tem um atraso previsto. O estafeta informou que consegue concluir a entrega com atraso. A equipa TrustPort está a acompanhar a situação.");
+            } else {
+                if (!$incident) throw new DomainException('This delivery has no open SOS.');
+                if (isset($data['incident_id']) && (int)$data['incident_id'] !== (int)$incident['incident_id']) throw new DomainException('The SOS changed. Refresh the list before choosing an action.');
+                $stmt=$db->prepare('SELECT COUNT(*) FROM route_order WHERE route_id=?');$stmt->execute([$route['route_id']]);
+                if ((int)$stmt->fetchColumn() !== 1) throw new DomainException('This route contains multiple orders and requires individual dispatch review.');
+                $at=$this->courierNow();
+                $stmt=$db->prepare("UPDATE sos_incident SET status='resolved',resolved_at=?,staff_id=?,resolution_action=? WHERE incident_id=? AND status IN ('open','in_progress')");$stmt->execute([$at,$session['staff_id'],$requeue?'return_to_pending':'continue_delivery',$incident['incident_id']]);
+                if ($requeue) {
+                $stmt=$db->prepare("UPDATE route SET route_status='cancelled',completed_at=? WHERE route_id=?");$stmt->execute([$at,$route['route_id']]);
+                $stmt=$db->prepare('UPDATE route_vehicle SET end_time=? WHERE route_id=? AND end_time IS NULL');$stmt->execute([$at,$route['route_id']]);
+                $stmt=$db->prepare("UPDATE orders SET order_status='paid',courier_phase=NULL,status_updated_at=? WHERE order_id=?");$stmt->execute([$at,$id]);
+                $this->notifyIncidentClient((int)$order['client_id'], 'delivery_reallocation', "A encomenda ORD-$id teve um imprevisto e será atribuída a um novo estafeta. A TrustPort está a tratar da reatribuição.");
+                // The paid state makes this order available again without charging the client again.
+                }
+            }
+            $db->commit();
+        } catch (Throwable $e) { if($db->inTransaction())$db->rollBack(); throw $e; }
+    }
+
+    private function notifyIncidentClient(int $clientId, string $type, string $message): void
+    {
+        $stmt=Database::getConnection()->prepare('SELECT user_id FROM client_profile WHERE client_id=?');$stmt->execute([$clientId]);
+        $userId=$stmt->fetchColumn();
+        if (!$userId) throw new DomainException('Client account not found.');
+        (new UserDAL())->createNotification((int)$userId,null,$type,$message);
+    }
+
+    public function clientNotifications(?array $change = null): array
+    {
+        $session=AuthService::requireRole('client');$db=Database::getConnection();
+        if ($change !== null) {
+            $action=$change['operation']??'';$ids=$change['ids']??null;
+            if (!in_array($action,['read','dismiss'],true)||!is_array($ids)||count($ids)>1000) throw new InvalidArgumentException('Invalid notification update.');
+            foreach($ids as $id)if(!is_int($id)||$id<1)throw new InvalidArgumentException('Invalid notification ID.');
+            if ($ids) {
+                $column=$action==='read'?'read_at':'dismissed_at';
+                $stmt=$db->prepare("UPDATE notification_center SET $column=COALESCE($column,NOW()) WHERE user_id=? AND notification_id IN (".implode(',',array_fill(0,count($ids),'?')).')');
+                $stmt->execute(array_merge([(int)$session['user_id']],$ids));
+            }
+        }
+        $stmt=$db->prepare('SELECT notification_id,type,message,created_at,read_at FROM notification_center WHERE user_id=? AND dismissed_at IS NULL ORDER BY notification_id DESC');$stmt->execute([(int)$session['user_id']]);
+        return $stmt->fetchAll();
+    }
+
+    public function courierIncidents(): array
+    {
+        $session=AuthService::requireRole('courier');
+        return $this->orders->incidentHistory((int)$session['courier_id']);
+    }
+
     public function staffOperations(): array
     {
         AuthService::requireRole('staff');
         $products = [];
         foreach ($this->orders->findStaffOperationProducts() as $product) $products[$product['order_id']][] = $product;
+        $incidents=[];
+        foreach ($this->orders->incidentHistory() as $incident) $incidents[$incident['order_id']][]=$incident;
         $awaiting = $ongoing = [];
         foreach ($this->orders->findStaffOperations() as $order) {
             $assigned = $order['courier_id'] !== null && $order['vehicle_id'] !== null;
             // Unpaid bookings and unassigned RTOs are not ready for dispatch.
             if (!$assigned && !in_array($order['order_status'], ['paid', 'assigned'], true)) continue;
             $order['products'] = $products[$order['order_id']] ?? [];
+            $order['sos_history'] = $incidents[$order['order_id']] ?? [];
             if ($assigned) $ongoing[] = $order;
             else $awaiting[] = $order;
         }
@@ -314,9 +395,13 @@ class OrderService
         Database::beginTransaction();
         try {
             $db=Database::getConnection();
-            $guard=$db->prepare('SELECT courier_id FROM courier_profile WHERE courier_id=? FOR UPDATE');$guard->execute([$courierId]);
-            $guard=$db->prepare('SELECT closed_at FROM user WHERE user_id=? FOR UPDATE');$guard->execute([(int)$session['user_id']]);
-            if($guard->fetchColumn()!==null)throw new DomainException('This courier account has been deactivated.');
+            if($account['company_id']!==null){
+                $guard=$db->prepare('SELECT account_status,blocked_at,closed_at FROM company WHERE company_id=? FOR UPDATE');$guard->execute([$account['company_id']]);$parent=$guard->fetch();
+                if(!$parent||$parent['account_status']!=='active'||$parent['blocked_at']!==null||$parent['closed_at']!==null)throw new DomainException('Your company is blocked or inactive.');
+            }
+            $guard=$db->prepare('SELECT courier_id,company_id,blocked_at FROM courier_profile WHERE courier_id=? FOR UPDATE');$guard->execute([$courierId]);$profile=$guard->fetch();
+            $guard=$db->prepare('SELECT closed_at,account_status,blocked_at FROM user WHERE user_id=? FOR UPDATE');$guard->execute([(int)$session['user_id']]);$user=$guard->fetch();
+            if(!$profile||$profile['company_id']!==$account['company_id']||$profile['blocked_at']!==null||!$user||$user['closed_at']!==null||$user['account_status']!=='active'||$user['blocked_at']!==null)throw new DomainException('This courier account is blocked or inactive.');
 
             $order = $this->orders->lockOrder($orderId);
             if (!$order || $order['order_status'] !== 'paid') {

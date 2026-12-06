@@ -5,7 +5,7 @@ header('Cache-Control: no-store');
 try {
     $service = new PricingService();
     if ($_SERVER['REQUEST_METHOD'] === 'GET') {
-        echo json_encode(['ok' => true, 'pricing' => $service->get()]);
+        echo json_encode(['ok' => true, 'pricing' => ($_GET['action'] ?? '') === 'simulator' ? $service->simulatorRates() : $service->get()]);
     } elseif ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $data = json_decode(file_get_contents('php://input'), true);
         if (!is_array($data)) throw new InvalidArgumentException('Send valid pricing values.');

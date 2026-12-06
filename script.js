@@ -632,9 +632,21 @@ function toggleDetailsMap(id, lat1, lon1, lat2, lon2, originName, destName) {
     const body=document.getElementById('tbody-fleet-dir');if(!body)return;
     const view=document.getElementById('view-fleet'),feedback=document.getElementById('staff-fleet-feedback');
     const node=(tag,text,cls)=>{const element=document.createElement(tag);if(text!=null)element.textContent=text;if(cls)element.className=cls;return element;};
-    let loading=false,signature=null;
+    let loading=false,signature=null,blocking=false,reloadRequested=false;
     const badge=(text,cls)=>node('span',text,'badge '+cls);
     const statusClass=status=>status==='Available'?'status-ok':status==='Blocked'?'status-sos':status==='In Service'?'status-transit':'status-archived';
+    async function blockRecord(kind,id,label,button){
+        if(blocking)return;
+        const reason=window.prompt('Block '+label+'? Enter the reason for blocking (required):','');if(reason===null)return;
+        if(!reason.trim()){window.alert('A blocking reason is required.');return;}
+        if(!window.confirm('Confirm blocking '+label+'?'+(kind==='company'?' Its affiliated couriers and active fleet will also be blocked.':'')))return;
+        blocking=true;button.disabled=true;
+        try{
+            const response=await fetch('backend/api/fleet.php?action=block',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind,id:Number(id),reason:reason.trim()})}),result=await response.json();
+            if(!response.ok||!result.ok)throw Error(result.error||'Could not block this record.');
+            signature=null;await load(true);await window.refreshStaffArchive?.();
+        }catch(error){window.alert(error.message);}finally{blocking=false;button.disabled=false;}
+    }
     window.staffFleetFilter=()=>{
         const filter=view.querySelector('.tab-btn-pill.active')?.dataset.filter||'all',query=document.getElementById('search-fleet-dir').value.toLowerCase().trim();
         let visible=0;
@@ -669,7 +681,8 @@ function toggleDetailsMap(id, lat1, lon1, lat2, lon2, originName, destName) {
             const contactActions=node('div',null,'staff-fleet-actions');
             const message=node(entry.email?'a':'button',company?'Message Company Manager':'Message Courier','btn btn-message');
             if(entry.email){message.href='mailto:'+encodeURIComponent(entry.email)+'?subject='+encodeURIComponent('TrustPort · '+entry.code);}else{message.type='button';message.disabled=true;message.title='No email recorded';}
-            contactActions.append(message);left.append(contactActions);
+            const blockProfile=node('button',company?'Block Company':'Block Courier','btn btn-block');blockProfile.type='button';blockProfile.addEventListener('click',()=>blockRecord(company?'company':'courier',entry.id,entry.name,blockProfile));
+            contactActions.append(message,document.createTextNode(' '),blockProfile);left.append(contactActions);
             right.append(node('h4','Fleet & Validation Documentation'));
             const vehicles=node('div',null,'staff-fleet-vehicles'),documents=node('div',null,'staff-fleet-document-list');
             documents.id=details.id+'-documents';documents.hidden=!openDocuments.has(documents.id);
@@ -683,7 +696,8 @@ function toggleDetailsMap(id, lat1, lon1, lat2, lon2, originName, destName) {
                 info.append(node('p',(vehicle.max_weight_kg??'—')+' kg / '+(vehicle.max_vol_m3??'—')+' m³'));
                 const plate=node('p');plate.append(node('strong','Plate: '),document.createTextNode(vehicle.license_plate+' · VEH-'+vehicle.vehicle_id));info.append(plate);
                 const state=Number(vehicle.blocked)||vehicle.operational_status==='maintenance'?'Blocked':Number(vehicle.in_service)||vehicle.operational_status==='in_use'?'In Service':'Available';
-                const stateCell=node('div');stateCell.append(badge(state,statusClass(state)));item.append(info,stateCell);vehicles.append(item);
+                const stateCell=node('div');stateCell.append(badge(state,statusClass(state)));
+                const blockVehicle=node('button','Block Vehicle','btn btn-block');blockVehicle.type='button';blockVehicle.addEventListener('click',()=>blockRecord('vehicle',vehicle.vehicle_id,vehicle.license_plate,blockVehicle));stateCell.append(blockVehicle);item.append(info,stateCell);vehicles.append(item);
                 const group=node('div',null,'staff-fleet-document-group');group.append(node('strong',title+' · '+vehicle.license_plate+' · VEH-'+vehicle.vehicle_id));
                 let links=0;
                 for(const [label,path] of [['Registration',vehicle.registration_doc],['Insurance',vehicle.insurance_expiry_doc],['Inspection',vehicle.inspection_expiry_doc]]){
@@ -706,11 +720,11 @@ function toggleDetailsMap(id, lat1, lon1, lat2, lon2, originName, destName) {
         for(const element of view.querySelectorAll('[data-fleet-count]'))element.textContent=data.counts[element.dataset.fleetCount]??0;
         window.staffFleetFilter();
     }
-    async function load(){
-        if(loading)return;loading=true;
+    async function load(force=false){
+        if(loading){if(force===true)reloadRequested=true;return;}if(blocking&&force!==true)return;loading=true;
         try{const response=await fetch('backend/api/fleet.php',{cache:'no-store'}),data=await response.json();if(!response.ok||!data.ok)throw Error(data.error||'Could not load fleet data.');const next=JSON.stringify([data.rows,data.counts]);if(signature!==next){render(data);signature=next;}feedback.textContent='Updated '+new Date().toLocaleTimeString('en-GB')+' · Automatically refreshed every 5 seconds.';}
         catch(error){feedback.textContent=error.message+' Displayed data may be out of date.';}
-        finally{loading=false;}
+        finally{loading=false;if(reloadRequested){reloadRequested=false;load(true);}}
     }
     load();setInterval(()=>{if(!document.hidden)load();},5000);
     window.addEventListener('focus',load);document.addEventListener('visibilitychange',()=>{if(!document.hidden)load();});
@@ -774,10 +788,30 @@ function toggleDetailsMap(id, lat1, lon1, lat2, lon2, originName, destName) {
         line(cargo,'Price',euro(order.price));content.append(delivery,cargo);
         if(allocated){
             const actions=column(order.incident_id?'Emergency Reallocation':'Operational Actions');actions.style.cssText=order.incident_id?'background-color:#fef2f2;padding:15px;border-radius:8px;border:1px solid #fca5a5;':'display:flex;flex-direction:column;';
-            if(order.incident_id){line(actions,'Incident',order.incident_type);line(actions,'Location',order.incident_lat+', '+order.incident_long);const description=node('p',order.incident_description);description.style.cssText='color:#b91c1c;font-weight:bold;font-size:13px;margin-bottom:12px;';actions.append(description);
-                const select=node('select',null,'select-courier');select.style.borderColor='#fca5a5';select.disabled=true;select.append(node('option','Manual reallocation unavailable'));actions.append(select);
-                const button=node('button','Reallocate Immediately','btn btn-assign');button.type='button';button.style.backgroundColor='#ef4444';button.disabled=true;button.title='Manual reallocation is not implemented.';actions.append(button);
+            if(order.incident_id){line(actions,'Incident',order.incident_type);line(actions,'Courier assessment',({can_complete:'Can complete the order',can_complete_delayed:'Can complete with a delay',cannot_complete:'Cannot complete the order'})[order.delivery_outlook]||'Not provided');line(actions,'Location',order.incident_address||order.incident_lat+', '+order.incident_long);const description=node('p',order.incident_description);description.style.cssText='color:#b91c1c;font-weight:bold;font-size:13px;margin-bottom:12px;';actions.append(description);
+                const button=node('button','Return to Pending','btn btn-assign');button.type='button';button.style.backgroundColor='#ef4444';actions.append(button);
+                const keep=node('button','Continue with Current Courier','btn btn-assign');keep.type='button';keep.style.marginTop='10px';actions.append(keep);
+                const result=node('p');result.setAttribute('role','status');actions.append(result);
+                async function resolveIncident(requeue){
+                    if(!confirm(requeue?'Return this order to pending acceptance? The current assignment will end and another courier can accept it.':'Allow the current courier to continue this order despite the incident?'))return;
+                    button.disabled=true;keep.disabled=true;result.textContent='Updating...';
+                    try{
+                        const response=await fetch('backend/api/orders.php?action='+(requeue?'requeue_sos':'continue_sos'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({order_id:Number(order.order_id),incident_id:Number(order.incident_id)})}),data=await response.json();
+                        if(!response.ok||!data.ok)throw Error(data.error||'Could not save the SOS decision.');
+                        result.textContent=requeue?'Order returned to pending acceptance.':'The current courier can continue the order.';window.refreshStaffOperations();
+                    }catch(error){result.textContent=error.message;button.disabled=false;keep.disabled=false;}
+                }
+                button.addEventListener('click',()=>resolveIncident(true));
+                keep.addEventListener('click',()=>resolveIncident(false));
             }else{const bottom=node('div');bottom.style.marginTop='auto';const guide=node('button','View Transport Guide','btn btn-view');guide.type='button';guide.style.marginBottom='0';guide.disabled=true;guide.title='No transport guide is stored for this order.';bottom.append(guide);actions.append(bottom);}
+            const resolved=(order.sos_history||[]).filter(incident=>incident.status==='resolved');
+            if(resolved.length){
+                const history=node('details'),heading=node('summary','SOS history');history.append(heading);
+                for(const incident of resolved){
+                    const entry=node('div');line(entry,'SOS',incident.incident_id);line(entry,'Reported',localDate(incident.reported_at));line(entry,'Courier assessment',({can_complete:'Can complete',can_complete_delayed:'Can complete with a delay',cannot_complete:'Cannot complete'})[incident.delivery_outlook]||'Not provided');line(entry,'Location',incident.incident_address);line(entry,'Description',incident.incident_description);line(entry,'Decision',incident.resolution_action==='continue_delivery'?'Continue with current courier':incident.resolution_action==='return_to_pending'?'Return to pending':'Not recorded');line(entry,'Staff',incident.staff_name);line(entry,'Resolved',localDate(incident.resolved_at));history.append(entry);
+                }
+                actions.append(history);
+            }
             content.append(actions);
         }
         cell.append(content);details.append(cell);return [row,details];
@@ -934,8 +968,8 @@ function toggleDetailsMap(id, lat1, lon1, lat2, lon2, originName, destName) {
             if(!Number(order.has_photo)&&!Number(order.has_signature))audit.append(node('p','Legacy e-POD record stored; original image unavailable.'));
             return pair('order-'+order.order_id,order.archive_date,[strong('#ORD-'+order.order_id),node('td',stamp(order.archive_date)),identity(order.courier_name,order.courier_id?'COU-'+order.courier_id:null),node('td',money(order.price)),status('Delivered','status-ok')],[column('Delivery Data',[['Pickup Address',order.pickup_address],['Delivery Address',order.dropoff_address],['Route ID',order.route_id?'RT-'+order.route_id:null],['Client',order.client_name+' · CLI-'+order.client_id]]),column('Execution',[['Vehicle Used',[order.vehicle_name,order.license_plate].filter(Boolean).join(' · ')],['Vehicle ID',order.vehicle_id?'VEH-'+order.vehicle_id:null],['Regime Type',order.service_type==='express'?'Express':'Standard'],['Delivery Instructions',order.notes]]),audit]);
         }),6);
-        fill('tbody-profiles',data.profiles.map(profile=>pair('profile-'+profile.archive_key,profile.archive_date,[identity(profile.name,profile.code),node('td',stamp(profile.nif)),node('td',stamp(profile.archive_date)),status(profile.status,profile.status==='Registration Rejected'?'status-rejected':'status-archived')],[column('Account Information',[['Account Type',profile.role],['NIF',profile.nif],['Email',profile.email],['Mobile',profile.phone],['Address',profile.address]]),column('Audit Details',[['Date',profile.archive_date],['Status',profile.status],['Reason',profile.reason]])])),5);
-        fill('tbody-fleet-arch',data.vehicles.map(vehicle=>pair('vehicle-'+vehicle.archive_key,vehicle.archive_date,[strong('VEH-'+vehicle.vehicle_id),identity(vehicle.owner_name,vehicle.owner_code),node('td',stamp(vehicle.archive_date)),status(vehicle.status,vehicle.status==='Registration Rejected'?'status-rejected':'status-archived')],[column('Vehicle Information',[['Plate',vehicle.license_plate],['Vehicle',[vehicle.brand,vehicle.model].filter(Boolean).join(' ')],['Type',vehicle.type_name],['Owner',vehicle.owner_name]]),column('Audit Details',[['Date',vehicle.archive_date],['Status',vehicle.status],['Reason',vehicle.reason],['Approval',vehicle.approval_status],['Operational Status',vehicle.operational_status]])])),5);
+        fill('tbody-profiles',data.profiles.map(profile=>pair('profile-'+profile.archive_key,profile.archive_date,[identity(profile.name,profile.code),node('td',stamp(profile.nif)),node('td',stamp(profile.archive_date)),status(profile.status,profile.status==='Blocked'?'status-sos':profile.status==='Registration Rejected'?'status-rejected':'status-archived')],[column('Account Information',[['Account Type',profile.role],['NIF',profile.nif],['Email',profile.email],['Mobile',profile.phone],['Address',profile.address]]),column('Audit Details',[['Date',profile.archive_date],['Status',profile.status],['Reason',profile.reason]])])),5);
+        fill('tbody-fleet-arch',data.vehicles.map(vehicle=>pair('vehicle-'+vehicle.archive_key,vehicle.archive_date,[strong('VEH-'+vehicle.vehicle_id),identity(vehicle.owner_name,vehicle.owner_code),node('td',stamp(vehicle.archive_date)),status(vehicle.status,vehicle.status==='Blocked'?'status-sos':vehicle.status==='Registration Rejected'?'status-rejected':'status-archived')],[column('Vehicle Information',[['Plate',vehicle.license_plate],['Vehicle',[vehicle.brand,vehicle.model].filter(Boolean).join(' ')],['Type',vehicle.type_name],['Owner',vehicle.owner_name]]),column('Audit Details',[['Date',vehicle.archive_date],['Status',vehicle.status],['Reason',vehicle.reason],['Approval',vehicle.approval_status],['Operational Status',vehicle.operational_status]])])),5);
         const financial=[];
         for(const payment of data.inbound){const date=payment.paid_at,method={card:'Card',mbway:'MB WAY',paypal:'PayPal',multibanco:'Multibanco'}[payment.payment_method]||payment.payment_method;financial.push(pair('inbound-'+payment.payment_id,date,[strong('#TXN-IN-'+payment.payment_id),identity(payment.client_company||payment.client_name,'CLI-'+payment.client_id),status('Inbound','type-inbound'),strong(money(payment.amount)),status((payment.payment_status==='approved'?'Cleared':payment.payment_status==='refunded'?'Refunded':'Recorded')+' · '+stamp(date),payment.payment_status==='approved'?'status-ok':'status-archived')],[column('Transaction Details',[['Date Processed',date],['Method',method],['Client ID','CLI-'+payment.client_id],['Related Order','#ORD-'+payment.order_id],['Regime',payment.service_type],['Reference',payment.transaction_reference],['Payment Details',payment.transaction_details]]),column('Financial Breakdown',[['Courier Allocation',payment.courier_amount===null?null:money(payment.courier_amount)],['Platform Commission',payment.comission_amount===null?null:money(payment.comission_amount)],['Total Received',money(payment.amount)]])],'Inbound'));}
         for(const payout of data.outbound){const actions=column('Payout Statement',[]),button=node('button','Download Statement','btn btn-view');button.type='button';button.addEventListener('click',()=>download('TrustPort-payout-'+payout.payout_id+'.csv',[['Payout ID','Courier','Period','Order','Gross EUR','Fee EUR','Net EUR'],...payout.orders.map(order=>[payout.payout_id,payout.courier_name,payout.period,order.order_id,(order.gross_cents/100).toFixed(2),(order.fee_cents/100).toFixed(2),(order.net_cents/100).toFixed(2)])]));actions.append(button);financial.push(pair('outbound-'+payout.payout_id,payout.processed_at,[strong('#TXN-OUT-'+payout.payout_id),identity(payout.courier_name,'COU-'+payout.courier_id),status('Outbound','type-outbound'),strong(money(payout.net_cents/100)),status('Settled · '+payout.processed_at,'status-ok')],[column('Payout Details',[['Date Processed',payout.processed_at],['Cycle',payout.period],['Courier ID','COU-'+payout.courier_id],['Processed By','STF-'+payout.processed_by],['Related Orders',payout.orders.map(order=>'#ORD-'+order.order_id).join(', ')]]),column('Financial Breakdown',[['Deliveries Earned',money(payout.gross_cents/100)],['Platform Fee (20%)',money(payout.fee_cents/100)],['Total Transferred',money(payout.net_cents/100)]]),actions],'Outbound'));}
@@ -950,4 +984,68 @@ function toggleDetailsMap(id, lat1, lon1, lat2, lon2, originName, destName) {
     };
     for(const id of ['archive-date-start','archive-date-end'])document.getElementById(id).addEventListener('change',window.filterStaffArchive);
     window.refreshStaffArchive();setInterval(()=>{if(!document.hidden)window.refreshStaffArchive();},3000);window.addEventListener('focus',window.refreshStaffArchive);document.addEventListener('visibilitychange',()=>{if(!document.hidden)window.refreshStaffArchive();});
+})();
+
+// Homepage contact messages: SQL is the source of the Helpdesk list.
+(function setupMenuQuestions() {
+    const body = document.getElementById('tbody-tickets');
+    if (!body) return;
+    const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+    let loading = false, saving = false, snapshot = null;
+    async function refresh() {
+        if (loading || saving || document.hidden) return;
+        loading = true;
+        try {
+            const response = await fetch('backend/api/helpdesk.php', {cache:'no-store'});
+            const data = await response.json();
+            if (!response.ok || !data.ok) throw new Error(data.error || 'Could not load questions.');
+            const next = JSON.stringify(data.questions);
+            if (next === snapshot) return;
+            const expanded = new Set([...body.querySelectorAll('.details-row')].filter(row => row.classList.contains('active')).map(row => row.id));
+            const drafts = new Map([...body.querySelectorAll('textarea')].map(input => [input.dataset.question, input.value]));
+            body.innerHTML = data.questions.map(q => {
+                const id = 'details-menu-question-' + Number(q.question_id);
+                return `<tr class="main-row" data-question="${Number(q.question_id)}">
+                  <td style="font-weight:600;color:#64748b">#TK-${Number(q.question_id)}</td>
+                  <td><span class="badge ${q.status !== 'pending' ? 'ticket-resolved' : 'ticket-pending'}">${q.status === 'answered' ? 'answered' : q.status === 'resolved' ? 'Resolved' : 'Awaiting Reply'}</span></td>
+                  <td><strong>${escape(q.sender_name)}</strong> (${escape(q.sender_email)})</td>
+                  <td><span class="badge">Menu question</span></td><td><span class="priority-normal">Normal</span></td><td>${escape(q.created_at)}</td></tr>
+                  <tr class="details-row" id="${id}"><td colspan="6" style="padding:0"><div class="details-content" style="align-items:flex-start">
+                    <div class="details-column" style="flex:1.2"><h4>Message History</h4>
+                      <div style="display:flex;gap:15px;align-items:flex-start"><div style="width:40px;height:40px;background-color:#e2e8f0;border-radius:50%;display:flex;justify-content:center;align-items:center;font-weight:bold;color:#475569">${escape(q.sender_name.slice(0,2).toUpperCase())}</div>
+                      <div style="flex:1"><p style="margin:0;font-size:12px;color:#64748b;font-weight:600">${escape(q.sender_name)} submitted via Website:</p><div class="ticket-message-box" style="white-space:pre-wrap;overflow-wrap:anywhere">${escape(q.message)}</div></div></div>
+                    </div><div class="details-column" style="flex:1;border-left:1px solid #e2e8f0;padding-left:30px">${q.status === 'answered' ? `<h4>Reply (Helpdesk)</h4><p style="font-size:12px;color:#64748b">${escape(q.answered_at)}</p><div class="ticket-message-box" style="white-space:pre-wrap;overflow-wrap:anywhere">${escape(q.reply)}</div>` : `<h4>Send Reply (Helpdesk)</h4><textarea class="form-control" rows="5" maxlength="5000" data-question="${Number(q.question_id)}" placeholder="Write your professional reply here..."></textarea><button class="btn btn-send" style="width:100%" type="button">Enviar</button><p class="reply-feedback" role="status"></p>`}</div>
+                  </div></td></tr>`;
+            }).join('') || '<tr><td colspan="6">No questions received.</td></tr>';
+            body.querySelectorAll('.main-row').forEach(row => row.addEventListener('click', () => toggleDetails('details-menu-question-' + row.dataset.question)));
+            data.questions.forEach(q => {
+                const row = document.getElementById('details-menu-question-' + q.question_id);
+                if (expanded.has(row.id)) row.classList.add('active');
+                const input = row.querySelector('textarea');
+                if (!input) return;
+                input.value = drafts.get(String(q.question_id)) || '';
+                const button = row.querySelector('button'), feedback = row.querySelector('.reply-feedback');
+                button.addEventListener('click', async () => {
+                    if (saving) return;
+                    if (!input.value.trim()) { feedback.textContent = 'Please write a reply before sending.'; return; }
+                    saving = true; button.disabled = true; feedback.textContent = 'Saving...';
+                    try {
+                        const response = await fetch('backend/api/helpdesk.php?action=reply', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question_id:Number(q.question_id),reply:input.value})});
+                        const result = await response.json();
+                        if (!response.ok || !result.ok) throw new Error(result.error || 'Could not save your reply.');
+                        saving = false;
+                        await refresh();
+                    } catch (error) { feedback.textContent = error.message; }
+                    finally { saving = false; button.disabled = false; }
+                });
+            });
+            snapshot = next;
+            if (document.getElementById('search-tickets')?.value) filterTable('search-tickets','tbody-tickets');
+        } catch (error) {
+            if (snapshot === null) { body.replaceChildren(); const cell = body.insertRow().insertCell(); cell.colSpan=6; cell.textContent=error.message; }
+        } finally { loading = false; }
+    }
+    window.refreshStaffHelpdesk = refresh;
+    refresh(); setInterval(refresh, 3000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 })();

@@ -95,7 +95,7 @@ class RegistrationService
                 throw new InvalidArgumentException('Enter the Company ID of the company you work for.');
             }
             $company = $this->companies->findByCode($companyCode);
-            if ($company === null || $company['approval_status'] !== 'approved' || $company['closed_at'] !== null) {
+            if ($company === null || $company['approval_status'] !== 'approved' || $company['closed_at'] !== null || $company['account_status']!=='active' || $company['blocked_at']!==null) {
                 throw new InvalidArgumentException('There is no company with this Company ID. Check the ID with your company.');
             }
             $companyId = (int) $company['company_id'];
@@ -121,6 +121,10 @@ class RegistrationService
             // 5. Gravar tudo numa transação: ou fica tudo gravado, ou nada
             Database::beginTransaction();
 
+            if($companyId!==null){
+                $guard=Database::getConnection()->prepare('SELECT account_status,blocked_at,closed_at FROM company WHERE company_id=? FOR UPDATE');$guard->execute([$companyId]);$parent=$guard->fetch();
+                if(!$parent||$parent['account_status']!=='active'||$parent['blocked_at']!==null||$parent['closed_at']!==null)throw new DomainException('This company is blocked or inactive.');
+            }
             $userId = $this->users->createUser([
                 'username'      => $this->generateUsername($email),
                 'email'         => $email,
@@ -240,6 +244,10 @@ class RegistrationService
         try {
             $vehicles = $this->saveVehicleDocuments($vehicles);
             Database::beginTransaction();
+            $guard=Database::getConnection()->prepare('SELECT removed_at FROM courier_profile WHERE courier_id=? FOR UPDATE');$guard->execute([(int)$courier['courier_id']]);$profile=$guard->fetch();
+            $guard=Database::getConnection()->prepare('SELECT closed_at,account_status FROM user WHERE user_id=? FOR UPDATE');$guard->execute([(int)$session['user_id']]);$account=$guard->fetch();
+            if(!$profile||$profile['removed_at']!==null||!$account||$account['closed_at']!==null||$account['account_status']!=='active')throw new DomainException('This account is closed or inactive.');
+
             foreach ($vehicles as $vehicle) {
                 // This form registers the courier's own vehicles, even when company-affiliated.
                 $vehicle['company_id'] = null;
@@ -264,9 +272,9 @@ class RegistrationService
         $vehicles=$this->saveVehicleDocuments($vehicles);$ids=[];
         Database::beginTransaction();
         try{
-            $q=Database::getConnection()->prepare('SELECT approval_status,closed_at FROM company WHERE company_id=? FOR UPDATE');
+            $q=Database::getConnection()->prepare('SELECT approval_status,closed_at,account_status,blocked_at FROM company WHERE company_id=? FOR UPDATE');
             $q->execute([(int)$session['company_id']]);$company=$q->fetch();
-            if(!$company||$company['approval_status']!=='approved'||$company['closed_at']!==null)throw new DomainException('Only approved, active companies can register fleet vehicles.');
+            if(!$company||$company['approval_status']!=='approved'||$company['closed_at']!==null||$company['account_status']!=='active'||$company['blocked_at']!==null)throw new DomainException('Only approved, active companies can register fleet vehicles.');
             foreach($vehicles as $vehicle){$vehicle['company_id']=(int)$session['company_id'];$ids[]=$this->vehicles->create($vehicle);}
             Database::commit();
         }catch(Throwable $e){Database::rollBack();throw $e;}

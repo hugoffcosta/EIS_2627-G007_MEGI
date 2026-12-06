@@ -10,6 +10,16 @@ class PricingService
         return $this->publicData((new PricingDAL())->current());
     }
 
+    /** Public simulator: expose rates only, without administrative identity. */
+    public function simulatorRates(): array
+    {
+        $row = $this->publicData((new PricingDAL())->current());
+        return array_intersect_key($row, array_flip([
+            'setting_id', 'fee_base', 'rate_km', 'rate_kg',
+            'express_multiplier', 'platform_commission_percent'
+        ]));
+    }
+
     public function save(array $data): array
     {
         $session = AuthService::requireRole('admin');

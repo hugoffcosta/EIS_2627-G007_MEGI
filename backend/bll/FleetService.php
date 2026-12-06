@@ -52,6 +52,27 @@ class FleetService
         return ['rows' => $rows, 'counts' => $counts];
     }
 
+    public function block(array $data):array
+    {
+        AuthService::requireRole('staff');$kind=(string)($data['kind']??'');
+        if(!in_array($kind,['company','courier','vehicle'],true))throw new InvalidArgumentException('Choose a valid block action.');
+        $id=filter_var($data['id']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+        $reason=trim((string)($data['reason']??''));
+        if(!$id||$reason===''||mb_strlen($reason)>1000)throw new InvalidArgumentException('Select a valid record and enter a reason with up to 1000 characters.');
+        (new FleetDAL())->block($kind,$id,$reason);return ['message'=>ucfirst($kind).' blocked.'];
+    }
+
+    public function removeIndependentVehicle(array $data):array
+    {
+        $user=AuthService::requireRole('courier');
+        $id=filter_var($data['vehicle_id']??null,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+        if(!$id)throw new InvalidArgumentException('Choose a valid vehicle.');
+        $reason=trim((string)($data['reason']??'Removed by independent courier'));
+        if($reason===''||mb_strlen($reason)>1000)throw new InvalidArgumentException('Provide a removal reason with up to 1000 characters.');
+        (new FleetDAL())->removeIndependentVehicle((int)$user['courier_id'],$id,$reason);
+        return ['message'=>'Vehicle removed. Its delivery history has been preserved.'];
+    }
+
     public function availability(?bool $available = null): bool
     {
         $user = AuthService::requireRole('courier');

@@ -1,12 +1,12 @@
 <?php
 /**
- * API REST do perfil do utilizador autenticado (staff e admin). Responde sempre em JSON.
+ * API REST do perfil do utilizador autenticado. Responde sempre em JSON.
  *
  *   GET  api/profile.php?action=me       dados pessoais de quem tem sessão
  *   POST api/profile.php?action=update   corpo JSON {"name","email","phone","iban"(staff),
  *                                        "current_password","new_password","confirm_password"}
  *
- * Cada utilizador só altera os seus dados: o servidor usa o user_id da sessão.
+ * Cada utilizador só altera os seus dados: o servidor usa o user_id/company_id da sessão.
  */
 
 require_once __DIR__ . '/../bll/ProfileService.php';
@@ -27,6 +27,10 @@ $action  = $_GET['action'] ?? '';
 
 try {
     $service = new ProfileService();
+    if($method==='POST'&&$action==='close'){
+        $data=json_decode(file_get_contents('php://input'),true);if(!is_array($data))throw new InvalidArgumentException('Invalid closure request.');
+        respond(200,['ok'=>true]+$service->closeMine($data));
+    }
     if ($method==='GET' && $action==='photo'){
         $photo=$service->photo();if(empty($photo['content']))respond(404,['ok'=>false,'error'=>'Profile photo not found.']);
         header('Content-Type: '.$photo['mime']);header('X-Content-Type-Options: nosniff');echo $photo['content'];exit;

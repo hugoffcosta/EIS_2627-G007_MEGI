@@ -358,3 +358,64 @@ CREATE TABLE IF NOT EXISTS courier_document (
  INDEX(courier_id,document_kind),
  FOREIGN KEY(courier_id) REFERENCES courier_profile(courier_id)
 ) ENGINE=InnoDB;
+
+-- Staff blocking is distinct from approval/rejection and account closure.
+ALTER TABLE user MODIFY account_status ENUM('pending','active','inactive','rejected','blocked') NOT NULL DEFAULT 'active', ADD COLUMN IF NOT EXISTS blocked_at DATETIME NULL, ADD COLUMN IF NOT EXISTS block_reason VARCHAR(1000) NULL;
+ALTER TABLE courier_profile ADD COLUMN IF NOT EXISTS account_status ENUM('pending','active','inactive','rejected','blocked') NOT NULL DEFAULT 'active', ADD COLUMN IF NOT EXISTS blocked_at DATETIME NULL, ADD COLUMN IF NOT EXISTS block_reason VARCHAR(1000) NULL;
+ALTER TABLE company ADD COLUMN IF NOT EXISTS account_status ENUM('active','blocked') NOT NULL DEFAULT 'active', ADD COLUMN IF NOT EXISTS blocked_at DATETIME NULL, ADD COLUMN IF NOT EXISTS block_reason VARCHAR(1000) NULL;
+ALTER TABLE vehicle MODIFY operational_status ENUM('available','in_use','maintenance','inactive','blocked') NOT NULL DEFAULT 'available', ADD COLUMN IF NOT EXISTS blocked_at DATETIME NULL, ADD COLUMN IF NOT EXISTS block_reason VARCHAR(1000) NULL;
+UPDATE courier_profile SET account_status=CASE WHEN removed_at IS NOT NULL THEN 'inactive' WHEN approval_status='approved' THEN 'active' ELSE approval_status END;
+DELIMITER //
+CREATE OR REPLACE TRIGGER courier_account_state_insert AFTER INSERT ON courier_profile FOR EACH ROW
+BEGIN
+ UPDATE user SET account_status=CASE WHEN closed_at IS NOT NULL OR NEW.removed_at IS NOT NULL THEN 'inactive' WHEN NEW.blocked_at IS NOT NULL OR blocked_at IS NOT NULL THEN 'blocked' WHEN NEW.approval_status='approved' THEN 'active' ELSE NEW.approval_status END, blocked_at=COALESCE(NEW.blocked_at,blocked_at),block_reason=COALESCE(NEW.block_reason,block_reason) WHERE user_id=NEW.user_id;
+END//
+CREATE OR REPLACE TRIGGER courier_account_state_update AFTER UPDATE ON courier_profile FOR EACH ROW
+BEGIN
+ UPDATE user SET account_status=CASE WHEN closed_at IS NOT NULL OR NEW.removed_at IS NOT NULL THEN 'inactive' WHEN NEW.blocked_at IS NOT NULL OR blocked_at IS NOT NULL THEN 'blocked' WHEN NEW.approval_status='approved' THEN 'active' ELSE NEW.approval_status END, blocked_at=COALESCE(NEW.blocked_at,blocked_at),block_reason=COALESCE(NEW.block_reason,block_reason) WHERE user_id=NEW.user_id;
+END//
+CREATE OR REPLACE TRIGGER courier_profile_state_insert BEFORE INSERT ON courier_profile FOR EACH ROW
+BEGIN
+ SET NEW.account_status=CASE WHEN NEW.removed_at IS NOT NULL THEN 'inactive' WHEN NEW.blocked_at IS NOT NULL THEN 'blocked' WHEN NEW.approval_status='approved' THEN 'active' ELSE NEW.approval_status END;
+END//
+CREATE OR REPLACE TRIGGER courier_profile_state_update BEFORE UPDATE ON courier_profile FOR EACH ROW
+BEGIN
+ SET NEW.account_status=CASE WHEN NEW.removed_at IS NOT NULL THEN 'inactive' WHEN NEW.blocked_at IS NOT NULL THEN 'blocked' WHEN NEW.approval_status='approved' THEN 'active' ELSE NEW.approval_status END;
+END//
+CREATE OR REPLACE TRIGGER user_account_state_before_update BEFORE UPDATE ON user FOR EACH ROW
+BEGIN
+ IF NEW.closed_at IS NOT NULL THEN SET NEW.account_status='inactive'; ELSEIF NEW.blocked_at IS NOT NULL THEN SET NEW.account_status='blocked'; END IF;
+END//
+DELIMITER ;
+
+-- Account closure keeps all history and relationships intact.
+ALTER TABLE client_profile ADD COLUMN IF NOT EXISTS account_status ENUM('active','inactive') NOT NULL DEFAULT 'active', ADD COLUMN IF NOT EXISTS closed_at DATETIME NULL, ADD COLUMN IF NOT EXISTS closure_reason VARCHAR(1000) NULL;
+ALTER TABLE courier_profile ADD COLUMN IF NOT EXISTS closed_at DATETIME NULL, ADD COLUMN IF NOT EXISTS closure_reason VARCHAR(1000) NULL;
+ALTER TABLE company MODIFY account_status ENUM('active','blocked','inactive') NOT NULL DEFAULT 'active';
+
+-- Public homepage questions received by the staff Helpdesk.
+CREATE TABLE IF NOT EXISTS menu_question (
+    question_id INT AUTO_INCREMENT PRIMARY KEY,
+    sender_name VARCHAR(120) NOT NULL,
+    sender_email VARCHAR(254) NOT NULL,
+    message TEXT NOT NULL,
+    tag VARCHAR(40) NOT NULL DEFAULT 'Menu question',
+    status ENUM('pending','resolved') NOT NULL DEFAULT 'pending',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Persist staff answers to homepage questions.
+ALTER TABLE menu_question MODIFY status ENUM('pending','resolved','answered') NOT NULL DEFAULT 'pending',
+    ADD COLUMN IF NOT EXISTS reply TEXT NULL,
+    ADD COLUMN IF NOT EXISTS answered_at DATETIME NULL,
+    ADD COLUMN IF NOT EXISTS answered_by INT NULL;
+
+-- SOS location entered by the courier.
+ALTER TABLE sos_incident ADD COLUMN IF NOT EXISTS incident_address VARCHAR(500) NULL;
+
+-- Staff decisions for resolved SOS incidents.
+ALTER TABLE sos_incident ADD COLUMN IF NOT EXISTS resolution_action ENUM('return_to_pending','continue_delivery') NULL;
+
+-- Courier delivery outlook and durable client notification state.
+ALTER TABLE sos_incident ADD COLUMN IF NOT EXISTS delivery_outlook ENUM('can_complete','can_complete_delayed','cannot_complete') NULL;
+ALTER TABLE notification_center ADD COLUMN IF NOT EXISTS read_at DATETIME NULL, ADD COLUMN IF NOT EXISTS dismissed_at DATETIME NULL;

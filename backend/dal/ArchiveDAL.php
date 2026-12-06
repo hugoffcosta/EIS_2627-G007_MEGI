@@ -24,16 +24,16 @@ class ArchiveDAL
         return Database::getConnection()->query("SELECT CONCAT('user-',u.user_id) AS archive_key,u.role,u.name,u.email,u.phone,u.nif,
             IF(u.role='courier',cp.address,cl.address) AS address,
             IF(u.role='courier',CONCAT('COU-',cp.courier_id),CONCAT('CLI-',cl.client_id)) AS code,
-            COALESCE(u.closed_at,cp.rejected_at) AS archive_date,
-            IF(u.closed_at IS NOT NULL,'Account Closed','Registration Rejected') AS status,
-            COALESCE(u.closure_reason,cp.rejection_reason) AS reason
+            COALESCE(u.closed_at,u.blocked_at,cp.blocked_at,cp.rejected_at) AS archive_date,
+            CASE WHEN u.closed_at IS NOT NULL THEN 'Account Closed' WHEN u.account_status='blocked' OR cp.blocked_at IS NOT NULL THEN 'Blocked' ELSE 'Registration Rejected' END AS status,
+            COALESCE(u.closure_reason,u.block_reason,cp.block_reason,cp.rejection_reason) AS reason
             FROM user u LEFT JOIN courier_profile cp ON cp.user_id=u.user_id LEFT JOIN client_profile cl ON cl.user_id=u.user_id
-            WHERE u.role IN ('courier','client') AND (u.closed_at IS NOT NULL OR cp.approval_status='rejected')
+            WHERE u.role IN ('courier','client') AND (u.closed_at IS NOT NULL OR u.account_status='blocked' OR cp.blocked_at IS NOT NULL OR cp.approval_status='rejected')
               AND NOT EXISTS(SELECT 1 FROM archived_account a WHERE a.account_id=u.user_id AND a.role=u.role)
             UNION ALL SELECT CONCAT('company-',company_id),'company',company_name,email,phone,nif_company,address,
-                COALESCE(company_code,CONCAT('COMP-',company_id)),COALESCE(closed_at,rejected_at),
-                IF(closed_at IS NOT NULL,'Account Closed','Registration Rejected'),COALESCE(closure_reason,rejection_reason)
-            FROM company c WHERE (closed_at IS NOT NULL OR approval_status='rejected')
+                COALESCE(company_code,CONCAT('COMP-',company_id)),COALESCE(closed_at,blocked_at,rejected_at),
+                CASE WHEN closed_at IS NOT NULL THEN 'Account Closed' WHEN account_status='blocked' THEN 'Blocked' ELSE 'Registration Rejected' END,COALESCE(closure_reason,block_reason,rejection_reason)
+            FROM company c WHERE (closed_at IS NOT NULL OR account_status='blocked' OR approval_status='rejected')
               AND NOT EXISTS(SELECT 1 FROM archived_account a WHERE a.role='company' AND a.account_id=c.company_id)
             UNION ALL SELECT CONCAT('snapshot-',archive_id),role,name,email,phone,nif,address,code,archived_at,'Account Closed',reason FROM archived_account
             ORDER BY archive_date DESC,archive_key")->fetchAll();
@@ -44,9 +44,9 @@ class ArchiveDAL
         return Database::getConnection()->query("SELECT CONCAT('vehicle-',v.vehicle_id) AS archive_key,v.vehicle_id,v.license_plate,v.brand,v.model,v.type_name,
             COALESCE(c.company_name,(SELECT GROUP_CONCAT(DISTINCT u.name SEPARATOR ', ') FROM courier_vehicle cv JOIN courier_profile cp ON cp.courier_id=cv.courier_id JOIN user u ON u.user_id=cp.user_id WHERE cv.vehicle_id=v.vehicle_id)) AS owner_name,
             IF(v.company_id IS NOT NULL,CONCAT('COMP-',v.company_id),(SELECT GROUP_CONCAT(DISTINCT CONCAT('COU-',courier_id) SEPARATOR ', ') FROM courier_vehicle WHERE vehicle_id=v.vehicle_id)) AS owner_code,
-            COALESCE(v.deleted_at,v.rejected_at) AS archive_date,IF(v.deleted_at IS NOT NULL,'Removed from Fleet','Registration Rejected') AS status,
-            COALESCE(v.removal_reason,v.rejection_reason) AS reason,v.approval_status,v.operational_status
-            FROM vehicle v LEFT JOIN company c ON c.company_id=v.company_id WHERE v.deleted_at IS NOT NULL OR v.approval_status='rejected'
+            COALESCE(v.deleted_at,v.blocked_at,v.rejected_at) AS archive_date,CASE WHEN v.deleted_at IS NOT NULL THEN 'Removed from Fleet' WHEN v.operational_status='blocked' THEN 'Blocked' ELSE 'Registration Rejected' END AS status,
+            COALESCE(v.removal_reason,v.block_reason,v.rejection_reason) AS reason,v.approval_status,v.operational_status
+            FROM vehicle v LEFT JOIN company c ON c.company_id=v.company_id WHERE v.deleted_at IS NOT NULL OR v.operational_status='blocked' OR v.approval_status='rejected'
             UNION ALL SELECT CONCAT('snapshot-',archive_id),vehicle_id,license_plate,brand,model,type_name,owner_name,owner_code,archived_at,'Removed from Fleet',reason,approval_status,operational_status FROM archived_vehicle
             ORDER BY archive_date DESC,archive_key")->fetchAll();
     }

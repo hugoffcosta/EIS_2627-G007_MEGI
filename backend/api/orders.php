@@ -71,6 +71,20 @@ try {
     }
     $data = json_decode(file_get_contents('php://input'), true) ?? [];
 
+    if ($method === 'GET' && $action === 'courier_sos') {
+        header('Cache-Control: no-store');
+        respond(200,['ok'=>true,'incidents'=>$service->courierIncidents()]);
+    }
+
+    if ($action === 'client_notifications' && in_array($method,['GET','POST'],true)) {
+        respond(200,['ok'=>true,'notifications'=>$service->clientNotifications($method==='POST'?$data:null)]);
+    }
+
+    if ($method === 'POST' && in_array($action, ['sos','requeue_sos','continue_sos'], true)) {
+        $service->incidentAction($data, $action === 'requeue_sos', $action === 'continue_sos');
+        respond(200, ['ok'=>true]);
+    }
+
     if ($method === 'POST' && $action === 'quote') {
         respond(200, ['ok' => true] + $service->quote($data));
     }

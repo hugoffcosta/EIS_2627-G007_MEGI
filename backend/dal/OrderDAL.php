@@ -106,7 +106,7 @@ class OrderDAL
                     v.vehicle_id, v.license_plate, CONCAT_WS(' ',v.brand,v.model) AS vehicle_name,
                     v.type_name AS vehicle_type,
                     s.incident_id, s.incident_type, s.incident_description,
-                    s.incident_lat, s.incident_long, s.status AS incident_status
+                    s.incident_lat, s.incident_long, s.incident_address, s.delivery_outlook, s.reported_at, s.status AS incident_status
              FROM orders o JOIN client_profile cp ON cp.client_id=o.client_id
              JOIN user cu ON cu.user_id=cp.user_id
              LEFT JOIN route r ON r.route_id=(
@@ -125,6 +125,20 @@ class OrderDAL
              WHERE o.order_status IN ('paid','assigned','in_transit','failed','rto')
              ORDER BY o.created_at DESC,o.order_id DESC"
         )->fetchAll();
+    }
+
+    /** Durable incident history, including assignments ended by staff. */
+    public function incidentHistory(?int $courierId = null): array
+    {
+        $sql="SELECT s.*, ro.order_id, r.courier_id, u.name AS staff_name
+              FROM sos_incident s JOIN route r ON r.route_id=s.route_id
+              JOIN route_order ro ON ro.route_id=r.route_id
+              LEFT JOIN staff_profile sp ON sp.staff_id=s.staff_id
+              LEFT JOIN user u ON u.user_id=sp.user_id";
+        if ($courierId !== null) $sql.=' WHERE r.courier_id=?';
+        $stmt=$this->db->prepare($sql.' ORDER BY s.reported_at DESC,s.incident_id DESC');
+        $stmt->execute($courierId === null ? [] : [$courierId]);
+        return $stmt->fetchAll();
     }
 
     public function findStaffOperationProducts(): array
@@ -219,7 +233,7 @@ class OrderDAL
              JOIN user u ON u.user_id = cp.user_id
              LEFT JOIN route_vehicle rv ON rv.route_id = r.route_id
              LEFT JOIN vehicle v ON v.vehicle_id = rv.vehicle_id
-             WHERE ro.order_id = ? ORDER BY r.route_id DESC, rv.vehicle_id LIMIT 1"
+             WHERE ro.order_id = ? AND NOT EXISTS (SELECT 1 FROM orders waiting WHERE waiting.order_id=ro.order_id AND waiting.order_status='paid') ORDER BY r.route_id DESC, rv.vehicle_id LIMIT 1"
         );
         $stmt->execute([$orderId]);
         $metadata = $stmt->fetch() ?: [];
@@ -242,7 +256,7 @@ class OrderDAL
     {
         $stmt = $this->db->prepare(
             'SELECT v.* FROM vehicle v JOIN courier_profile cp ON cp.courier_id = ?
-             WHERE v.deleted_at IS NULL AND (EXISTS (SELECT 1 FROM courier_vehicle cv WHERE cv.vehicle_id = v.vehicle_id
+             WHERE v.deleted_at IS NULL AND v.operational_status<>\'blocked\' AND v.blocked_at IS NULL AND (EXISTS (SELECT 1 FROM courier_vehicle cv WHERE cv.vehicle_id = v.vehicle_id
                            AND cv.courier_id = cp.courier_id AND cv.is_active = 1)
                 OR (cp.company_id IS NOT NULL AND v.company_id = cp.company_id))
              ORDER BY v.vehicle_id'
@@ -308,7 +322,7 @@ class OrderDAL
         $terminal = in_array($phase, ['completed', 'cancelled'], true);
         $stmt = $this->db->prepare(
             'UPDATE route r JOIN route_order ro ON ro.route_id = r.route_id
-             SET r.route_status = ?, r.completed_at = ? WHERE ro.order_id = ? AND r.courier_id = ?'
+             SET r.route_status = ?, r.completed_at = ? WHERE ro.order_id = ? AND r.courier_id = ? AND r.route_status IN (\'initiated\',\'in_progress\')'
         );
         $stmt->execute([$terminal ? ($phase === 'completed' ? 'completed' : 'cancelled') : 'in_progress', $terminal ? $at : null, $orderId, $courierId]);
         if ($terminal) {
@@ -324,7 +338,7 @@ class OrderDAL
             'SELECT o.*, u.name AS client_name FROM orders o
              JOIN client_profile cp ON cp.client_id = o.client_id JOIN user u ON u.user_id = cp.user_id
              WHERE EXISTS (SELECT 1 FROM route_order ro JOIN route r ON r.route_id = ro.route_id
-                           WHERE ro.order_id = o.order_id AND r.courier_id = ?)
+                           WHERE ro.order_id = o.order_id AND r.courier_id = ? AND (r.route_status <> \'cancelled\' OR o.order_status=\'cancelled\') AND r.route_id=(SELECT MAX(latest.route_id) FROM route_order latest WHERE latest.order_id=o.order_id))
              ORDER BY o.order_id DESC'
         );
         $stmt->execute([$courierId]);

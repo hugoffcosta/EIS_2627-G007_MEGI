@@ -17,6 +17,35 @@ window.addProfileFields=function(form,fields){
 window.profileExtraData=form=>Object.fromEntries(Array.from(form.querySelectorAll('[data-profile-extra]')).map(input=>[input.name,input.value]));
 window.fillProfileExtras=function(form,profile){for(const input of form.querySelectorAll('[data-profile-extra]'))input.value=input.type==='password'?'':profile[input.name]||'';};
 
+// Closure belongs to the authenticated account and never uses browser-stored identity.
+window.setupAccountClosure=function(root,role,independent=false){
+    if(!root||root.querySelector('[data-account-danger-zone]'))return;
+    const zone=document.createElement('section');zone.dataset.accountDangerZone='';zone.style.cssText='margin-top:24px;padding-top:16px;border-top:1px solid var(--line);';
+    const title=document.createElement('h3');title.textContent='Danger Zone';
+    const notice=document.createElement('p');notice.textContent='Permanently close your account.';
+    const open=document.createElement('button');open.type='button';open.className='back-button';open.textContent='Close Account';open.style.cssText='background:var(--danger);border-color:var(--danger);color:var(--white);';
+    const dialog=document.createElement('dialog');dialog.className=role==='company'?'company-dialog':'courier-dialog';
+    dialog.setAttribute('aria-labelledby','close-account-title');
+    const form=document.createElement('form'),heading=document.createElement('h2');heading.id='close-account-title';heading.textContent='Close Account';
+    const warning=document.createElement('p');warning.textContent='This action is permanent. Your account will be closed and you will be signed out.'+(role==='company'?' All affiliated courier accounts will also be closed and company vehicles retired.':independent?' Your personal vehicles will also be retired.':'');
+    const group=document.createElement('div');group.className='form-group';const label=document.createElement('label'),reason=document.createElement('textarea');reason.id='close-account-reason';reason.name='reason';reason.maxLength=1000;reason.rows=3;label.htmlFor=reason.id;label.textContent='Reason (optional)';group.append(label,reason);
+    const error=document.createElement('p');error.className='field-error';error.setAttribute('role','status');
+    const actions=document.createElement('div');actions.className='dialog-actions';
+    const cancel=document.createElement('button');cancel.type='button';cancel.className='back-button';cancel.textContent='Cancel';
+    const confirm=document.createElement('button');confirm.type='submit';confirm.className='next-button';confirm.textContent='Close Account';confirm.style.cssText='background:var(--danger);border-color:var(--danger);color:var(--white);';
+    let saving=false;
+    cancel.addEventListener('click',()=>{if(!saving)dialog.close();});
+    dialog.addEventListener('cancel',event=>{if(saving)event.preventDefault();});
+    open.addEventListener('click',()=>{reason.value='';error.textContent='';dialog.showModal();});
+    form.addEventListener('submit',async event=>{
+        event.preventDefault();if(saving||!form.reportValidity())return;
+        saving=true;confirm.disabled=true;cancel.disabled=true;error.textContent='';
+        try{const result=await profileRequest('close',{confirmed:true,reason:reason.value.trim()});window.location.replace(result.redirect);}
+        catch(failure){error.textContent=failure.message;saving=false;confirm.disabled=false;cancel.disabled=false;}
+    });
+    actions.append(cancel,confirm);form.append(heading,warning,group,error,actions);dialog.append(form);document.body.append(dialog);zone.append(title,notice,open);root.append(zone);
+};
+
 document.documentElement.style.visibility = 'hidden';
 fetch('backend/api/auth.php?action=me')
   .then(response => response.json())
@@ -85,16 +114,38 @@ fetch('backend/api/auth.php?action=me')
       icon.append(notificationIcon('m12 3 9 5-9 5-9-5 9-5Zm-9 5v10l9 5 9-5V8M12 13v10'));
       const time=node('time','notification-time',new Intl.DateTimeFormat('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}).format(new Date(item.time)));time.dateTime=item.time;
       body.append(node('strong','notification-title',item.title),node('span','notification-message',item.message),time);open.append(icon,body);
-      open.addEventListener('click',()=>{item.read=true;renderNotifications();});
+      open.addEventListener('click',()=>{if(item.id){updateStoredNotifications('read',[item.id]);}else{item.read=true;renderNotifications();}});
       remove.setAttribute('aria-label','Delete notification: '+item.title);remove.append(notificationIcon('M6 6L18 18M18 6 6 18'));
-      remove.addEventListener('click',()=>{notifications.splice(notifications.indexOf(item),1);renderNotifications();});li.append(open,remove);list.append(li);
+      remove.addEventListener('click',()=>{if(item.id){updateStoredNotifications('dismiss',[item.id]);}else{notifications.splice(notifications.indexOf(item),1);renderNotifications();}});li.append(open,remove);list.append(li);
     }
     const unread=notifications.filter(item=>!item.read).length,badge=$('client-notification-count');badge.hidden=unread===0;badge.textContent=String(unread);$('client-notifications-total').textContent=String(notifications.length);$('client-notifications-empty').hidden=notifications.length>0;$('client-clear-notifications').disabled=notifications.length===0;
   }
-  $('client-notifications').addEventListener('toggle',()=>{if($('client-notifications').open){notifications.forEach(item=>item.read=true);renderNotifications();}});
+  $('client-notifications').addEventListener('toggle',()=>{if($('client-notifications').open){const ids=notifications.filter(item=>item.id&&!item.read).map(item=>item.id);notifications.filter(item=>!item.id).forEach(item=>item.read=true);if(ids.length)updateStoredNotifications('read',ids);renderNotifications();}});
   document.addEventListener('click',event=>{if(!$('client-notifications').contains(event.target))$('client-notifications').open=false;});
   document.addEventListener('keydown',event=>{if(event.key==='Escape')$('client-notifications').open=false;});
-  $('client-clear-notifications').addEventListener('click',()=>{notifications.length=0;renderNotifications();});
+  $('client-clear-notifications').addEventListener('click',()=>{const ids=notifications.filter(item=>item.id).map(item=>item.id);for(let i=notifications.length-1;i>=0;i--)if(!notifications[i].id)notifications.splice(i,1);if(ids.length)updateStoredNotifications('dismiss',ids);renderNotifications();});
+  let notificationsBusy=false,notificationsLoaded=false;
+  function applyStoredNotifications(rows){
+    const known=new Set(notifications.filter(item=>item.id).map(item=>item.id));
+    const fresh=rows.some(row=>!known.has(Number(row.notification_id))&&!row.read_at&&['delivery_delay','delivery_reallocation'].includes(row.type));
+    for(let i=notifications.length-1;i>=0;i--)if(notifications[i].id)notifications.splice(i,1);
+    for(const row of rows)notifications.push({id:Number(row.notification_id),title:({delivery_delay:'Delivery delayed',delivery_reallocation:'New courier assignment',payment:'Payment'})[row.type]||'TrustPort notification',message:row.message,time:row.created_at.replace(' ','T'),read:!!row.read_at});
+    notifications.sort((a,b)=>new Date(b.time)-new Date(a.time));renderNotifications();
+    if(notificationsLoaded&&fresh)$('client-notifications').open=true;
+    notificationsLoaded=true;
+  }
+  async function loadStoredNotifications(){
+    if(notificationsBusy||document.hidden)return;notificationsBusy=true;
+    try{const response=await fetch('backend/api/orders.php?action=client_notifications',{cache:'no-store'}),data=await response.json();if(!response.ok||!data.ok)throw Error(data.error||'Could not load notifications.');applyStoredNotifications(data.notifications);}
+    catch(error){console.error(error);}finally{notificationsBusy=false;}
+  }
+  async function updateStoredNotifications(operation,ids){
+    if(notificationsBusy)return;notificationsBusy=true;
+    try{const response=await fetch('backend/api/orders.php?action=client_notifications',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({operation,ids})}),data=await response.json();if(!response.ok||!data.ok)throw Error(data.error||'Could not update notifications.');applyStoredNotifications(data.notifications);}
+    catch(error){console.error(error);}finally{notificationsBusy=false;}
+  }
+  loadStoredNotifications();setInterval(loadStoredNotifications,3000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)loadStoredNotifications();});
   $('client-logout').addEventListener('click',async()=>{try{await fetch('backend/api/auth.php?action=logout',{method:'POST'});}catch{}try{sessionStorage.removeItem(SESSION_KEY);}catch{}window.location.href='menu_login.html';});
   renderNotifications();
   const statesDone=new Set(['Completed','Cancelled','Returned']);
@@ -315,6 +366,7 @@ fetch('backend/api/auth.php?action=me')
   function fillProfile(){Object.entries(profileFields).forEach(([id,key])=>$(id).value=profile[key]||'');}
   fillProfile();
   const profileForm=$('client-profile-form');
+  setupAccountClosure(profileForm.parentElement,'client');
   addProfileFields(profileForm,[['nif','NIF'],['iban','IBAN'],['company_name','Company (business clients)'],['current_password','Current password','password'],['new_password','New password','password'],['confirm_password','Confirm password','password']]);
   function applyProfile(value){profile={...value,postal:value.postal_code||'',company:value.company_name||'',type:value.client_type};fillProfile();fillProfileExtras(profileForm,value);updateUser();}
   async function loadProfile(){try{const data=await profileRequest('me');applyProfile(data.profile);}catch(error){$('profile-feedback').textContent=error.message;}}

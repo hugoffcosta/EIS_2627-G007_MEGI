@@ -24,6 +24,18 @@ class ProfileService
         $_SESSION['name']=$user['name'];$_SESSION['email']=$user['email'];
         return $this->publicData($user);
     }
+    public function closeMine(array $data):array
+    {
+        [$role,$id]=$this->identity();
+        if(!in_array($role,['client','courier','company'],true))throw new RuntimeException('This account type cannot be closed here.',403);
+        if(($data['confirmed']??false)!==true)throw new InvalidArgumentException('Confirm that you want to permanently close your account.');
+        if(isset($data['reason'])&&!is_string($data['reason']))throw new InvalidArgumentException('Enter a valid closure reason.');
+        $reason=trim((string)($data['reason']??''));if(mb_strlen($reason)>1000)throw new InvalidArgumentException('The reason cannot exceed 1000 characters.');
+        $this->profiles->closeAccount($role,$id,$reason?:'Closed by account owner');
+        (new AuthService())->logout();
+        return ['message'=>'Your account has been permanently closed.','redirect'=>['client'=>'Login Client_HTML.html','courier'=>'Login_Courier_HTML.html','company'=>'Login_Company_HTML.html'][$role]];
+    }
+
     public function photo():array
     {
         [$role,$id]=$this->identity();if($role!=='courier')throw new RuntimeException('Access denied.',403);

@@ -387,8 +387,8 @@ document.addEventListener('site-language-change', event => setLanguage(event.det
 
 document.querySelector('#year').textContent = new Date().getFullYear();
 
-// Demonstration tariffs: replace with the approved commercial rates.
-const demoRates = Object.freeze({ base: 5, perKm: 0.65, perKg: 0.20, perM3: 8, express: 1.30, low: 0.90, high: 1.15 });
+// Fetch the current administrator rates for every estimate.
+let quoteVersion = 0;
 let lastQuote = null;
 const quoteForm = document.querySelector('#quote-form');
 // Public Photon geocoding and OSRM road routing (OpenStreetMap data).
@@ -552,7 +552,7 @@ async function calculateDistance(version) {
     const metres = data.routes?.[0]?.distance;
     if (data.code !== 'Ok' || !Number.isFinite(metres) || metres <= 0 || metres > 10000000) throw new Error('No road route');
     if (version !== distanceVersion) return;
-    distanceInput.value = Math.max(0.1, Math.round(metres / 100) / 10);
+    distanceInput.value = Math.round(metres / 10) / 100;
     resolvedRoute = `${origin.label} → ${destination.label} · ${distanceInput.value} km`;
     distanceState = 'success';
   } catch (error) {
@@ -566,6 +566,7 @@ async function calculateDistance(version) {
   }
 }
 function scheduleDistance() {
+  ++quoteVersion;
   clearTimeout(distanceTimer);
   distanceController?.abort();
   const version = ++distanceVersion;
@@ -583,10 +584,12 @@ window.addEventListener('pageshow', scheduleDistance);
 function renderQuote() {
   if (!lastQuote) return;
   const money = value => new Intl.NumberFormat(language === 'pt' ? 'pt-PT' : 'en-IE', { style: 'currency', currency: 'EUR' }).format(value);
-  document.querySelector('#quote-result').textContent = `${money(lastQuote.total * demoRates.low)} – ${money(lastQuote.total * demoRates.high)}`;
-  document.querySelector('#quote-detail').textContent = `${lastQuote.origin} → ${lastQuote.destination} · ${lastQuote.distance} km`;
+  document.querySelector('#quote-result').textContent = `${money(lastQuote.total)}`;
+  const q = lastQuote;
+  const label = language === 'pt' ? 'Peso taxável' : 'Chargeable weight';
+  document.querySelector('#quote-detail').textContent = `${q.origin} → ${q.destination} · ${q.distance} km (OSRM) · ${q.service}. ${label}: ${q.chargeable} kg. (${money(q.rates.fee_base)} + ${q.distance} km × ${money(q.rates.rate_km)}/km + ${q.chargeable} kg × ${money(q.rates.rate_kg)}/kg) × ${q.multiplier}. ${language === 'pt' ? 'Comissão incluída' : 'Commission included'}: ${q.rates.platform_commission_percent}%.`;
 }
-quoteForm.addEventListener('submit', event => {
+quoteForm.addEventListener('submit', async event => {
   event.preventDefault();
   if (distanceState !== 'success' || !locationPickers.every(picker => picker.selected && picker.input.value === picker.selected.label) || !distanceInput.value || !quoteForm.reportValidity()) return;
   const data = new FormData(quoteForm);
@@ -600,30 +603,53 @@ quoteForm.addEventListener('submit', event => {
     document.querySelector('#quote-result').textContent = language === 'pt' ? 'Indica a origem e o destino.' : 'Enter an origin and destination.';
     return;
   }
-  lastQuote = { origin, destination, distance, total: (demoRates.base + distance * demoRates.perKm + weight * demoRates.perKg + volume * demoRates.perM3) * (data.get('urgency') === 'express' ? demoRates.express : 1) };
-  renderQuote();
+  const version = ++quoteVersion;
+  lastQuote = null;
+  document.querySelector('#quote-result').textContent = '—';
+  document.querySelector('#quote-detail').textContent = language === 'pt' ? 'A consultar tarifas atuais...' : 'Loading current rates...';
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15000);
+  try {
+    const response = await fetch('backend/api/pricing.php?action=simulator', {cache: 'no-store', signal: controller.signal});
+    const payload = await response.json();
+    if (!response.ok || !payload.ok) throw new Error('Pricing unavailable');
+    const rates = payload.pricing;
+    if (!rates || !['fee_base', 'rate_km', 'rate_kg', 'express_multiplier', 'platform_commission_percent'].every(key => typeof rates[key] === 'number' && Number.isFinite(rates[key]) && rates[key] >= 0)) throw new Error('Invalid rates');
+    if (version !== quoteVersion) return;
+    const chargeable = Math.max(weight, volume * 200);
+    const service = data.get('urgency') === 'express' ? 'Express' : 'Standard';
+    const multiplier = service === 'Express' ? rates.express_multiplier : 1;
+    const total = Math.round(((rates.fee_base + distance * rates.rate_km + chargeable * rates.rate_kg) * multiplier + Number.EPSILON) * 100) / 100;
+    lastQuote = {origin, destination, distance, total, chargeable, service, multiplier, rates};
+    renderQuote();
+  } catch (error) {
+    if (version !== quoteVersion) return;
+    document.querySelector('#quote-detail').textContent = language === 'pt' ? 'Não foi possível consultar as tarifas. Tenta novamente.' : 'Could not load current rates. Please try again.';
+  } finally { clearTimeout(timeout); }
 });
 quoteForm.addEventListener('input', () => {
+  ++quoteVersion;
   lastQuote = null;
   document.querySelector('#quote-result').textContent = '—';
   document.querySelector('#quote-detail').textContent = '';
 });
 const contactForm = document.querySelector('#contact-form');
-contactForm.addEventListener('submit', event => {
+contactForm.addEventListener('submit', async event => {
   event.preventDefault();
-  if (!contactForm.reportValidity()) return;
+  if (!contactForm.reportValidity() || contactForm.dataset.sending) return;
   const data = new FormData(contactForm);
-  const name = data.get('name').trim();
-  const question = data.get('question').trim();
-  if (!name || question.length < 10) {
-    document.querySelector('#contact-status').textContent = language === 'pt' ? 'Indica o nome e uma questão com pelo menos 10 caracteres.' : 'Enter your name and a question of at least 10 characters.';
-    return;
-  }
-  const body = `${name}\n${data.get('email')}\n\n${question}`;
-  document.querySelector('#message-preview').value = body;
-  document.querySelector('#message-preview-label').hidden = false;
-  document.querySelector('#contact-status').textContent = language === 'pt' ? 'Mensagem preparada. Conclui o envio no teu programa de email ou copia o texto abaixo.' : 'Message prepared. Complete sending in your email application or copy the text below.';
-  window.location.href = `mailto:info@trustport.com?subject=${encodeURIComponent('TrustPort — Contact')}&body=${encodeURIComponent(body)}`;
+  const button = contactForm.querySelector('[type="submit"]');
+  const status = document.querySelector('#contact-status');
+  contactForm.dataset.sending = '1'; button.disabled = true;
+  status.textContent = language === 'pt' ? 'A enviar...' : 'Sending...';
+  try {
+    const response = await fetch('backend/api/helpdesk.php', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({name:data.get('name'),email:data.get('email'),question:data.get('question')})});
+    const result = await response.json();
+    if (!response.ok || !result.ok) throw new Error(result.error || 'Could not send your message.');
+    status.textContent = (language === 'pt' ? 'Mensagem enviada ao apoio. Referência: ' : 'Message sent to support. Reference: ') + '#TK-' + result.question_id;
+    contactForm.reset();
+  } catch (error) { status.textContent = error.message; }
+  finally { delete contactForm.dataset.sending; button.disabled = false; }
 });
 setLanguage(document.documentElement.lang);
 

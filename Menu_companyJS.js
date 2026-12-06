@@ -17,6 +17,35 @@ window.addProfileFields=function(form,fields){
 window.profileExtraData=form=>Object.fromEntries(Array.from(form.querySelectorAll('[data-profile-extra]')).map(input=>[input.name,input.value]));
 window.fillProfileExtras=function(form,profile){for(const input of form.querySelectorAll('[data-profile-extra]'))input.value=input.type==='password'?'':profile[input.name]||'';};
 
+// Closure belongs to the authenticated account and never uses browser-stored identity.
+window.setupAccountClosure=function(root,role,independent=false){
+    if(!root||root.querySelector('[data-account-danger-zone]'))return;
+    const zone=document.createElement('section');zone.dataset.accountDangerZone='';zone.style.cssText='margin-top:24px;padding-top:16px;border-top:1px solid var(--line);';
+    const title=document.createElement('h3');title.textContent='Danger Zone';
+    const notice=document.createElement('p');notice.textContent='Permanently close your account.';
+    const open=document.createElement('button');open.type='button';open.className='back-button';open.textContent='Close Account';open.style.cssText='background:var(--danger);border-color:var(--danger);color:var(--white);';
+    const dialog=document.createElement('dialog');dialog.className=role==='company'?'company-dialog':'courier-dialog';
+    dialog.setAttribute('aria-labelledby','close-account-title');
+    const form=document.createElement('form'),heading=document.createElement('h2');heading.id='close-account-title';heading.textContent='Close Account';
+    const warning=document.createElement('p');warning.textContent='This action is permanent. Your account will be closed and you will be signed out.'+(role==='company'?' All affiliated courier accounts will also be closed and company vehicles retired.':independent?' Your personal vehicles will also be retired.':'');
+    const group=document.createElement('div');group.className='form-group';const label=document.createElement('label'),reason=document.createElement('textarea');reason.id='close-account-reason';reason.name='reason';reason.maxLength=1000;reason.rows=3;label.htmlFor=reason.id;label.textContent='Reason (optional)';group.append(label,reason);
+    const error=document.createElement('p');error.className='field-error';error.setAttribute('role','status');
+    const actions=document.createElement('div');actions.className='dialog-actions';
+    const cancel=document.createElement('button');cancel.type='button';cancel.className='back-button';cancel.textContent='Cancel';
+    const confirm=document.createElement('button');confirm.type='submit';confirm.className='next-button';confirm.textContent='Close Account';confirm.style.cssText='background:var(--danger);border-color:var(--danger);color:var(--white);';
+    let saving=false;
+    cancel.addEventListener('click',()=>{if(!saving)dialog.close();});
+    dialog.addEventListener('cancel',event=>{if(saving)event.preventDefault();});
+    open.addEventListener('click',()=>{reason.value='';error.textContent='';dialog.showModal();});
+    form.addEventListener('submit',async event=>{
+        event.preventDefault();if(saving||!form.reportValidity())return;
+        saving=true;confirm.disabled=true;cancel.disabled=true;error.textContent='';
+        try{const result=await profileRequest('close',{confirmed:true,reason:reason.value.trim()});window.location.replace(result.redirect);}
+        catch(failure){error.textContent=failure.message;saving=false;confirm.disabled=false;cancel.disabled=false;}
+    });
+    actions.append(cancel,confirm);form.append(heading,warning,group,error,actions);dialog.append(form);document.body.append(dialog);zone.append(title,notice,open);root.append(zone);
+};
+
 document.documentElement.style.visibility = 'hidden';
 fetch('backend/api/auth.php?action=me')
   .then(response => response.json())
@@ -75,6 +104,7 @@ document.addEventListener('click', async event => {
     profileLink.addEventListener('click',async event=>{event.preventDefault();profileFeedback.textContent='';save.disabled=true;profileDialog.showModal();await loadCompanyProfile();save.disabled=false;});
     document.querySelector('.account-panel').prepend(profileLink);
     profileForm.addEventListener('submit',async event=>{event.preventDefault();if(!profileForm.reportValidity())return;save.disabled=true;profileFeedback.textContent='';try{const data=await profileRequest('update',profileExtraData(profileForm));applyCompanyProfile(data.profile);profileFeedback.textContent='Profile saved to the database.';}catch(error){profileFeedback.textContent=error.message;}finally{save.disabled=false;}});
+    setupAccountClosure(profileDialog,'company');
     loadCompanyProfile();
 
     const vehicles=[],couriers=[],liveOrders=[],history=[];
@@ -89,7 +119,7 @@ document.addEventListener('click', async event => {
             const response=await fetch('backend/api/company.php?action=directory',{cache:'no-store'}),data=await response.json();
             if(!response.ok||!data.ok)throw Error(data.error||'Could not load your company fleet.');
             const signature=JSON.stringify(data);if(signature===fleetSignature){fleetFeedback.hidden=true;return;}
-            const allVehicles=data.vehicles.map(row=>({id:'VEH-'+row.vehicle_id,dbId:Number(row.vehicle_id),type:row.type_name,brand:row.brand||'',model:row.model||'',plate:row.license_plate,year:row.year||'',color:row.color||'',fuel:row.fuel_type||'',status:row.approval_status==='pending'?'pending':row.operational_status==='in_use'?'in_use':row.operational_status==='maintenance'?'blocked':'parked',courierId:null,orderId:null,approval:row.approval_status,removed:!!row.deleted_at||row.operational_status==='inactive'||row.approval_status==='rejected',docs:[{name:'Registration certificate',expiry:null,onFile:!!row.registration_doc},{name:'Inspection certificate',expiry:row.inspection_expiry_date,onFile:!!row.inspection_expiry_doc},{name:'Insurance certificate',expiry:row.insurance_expiry_date,onFile:!!row.insurance_expiry_doc}]}));
+            const allVehicles=data.vehicles.map(row=>({id:'VEH-'+row.vehicle_id,dbId:Number(row.vehicle_id),type:row.type_name,brand:row.brand||'',model:row.model||'',plate:row.license_plate,year:row.year||'',color:row.color||'',fuel:row.fuel_type||'',status:row.approval_status==='pending'?'pending':row.operational_status==='in_use'?'in_use':row.operational_status==='maintenance'?'blocked':'parked',courierId:null,orderId:null,approval:row.approval_status,removed:!!row.deleted_at||['inactive','blocked'].includes(row.operational_status)||row.approval_status==='rejected',docs:[{name:'Registration certificate',expiry:null,onFile:!!row.registration_doc},{name:'Inspection certificate',expiry:row.inspection_expiry_date,onFile:!!row.inspection_expiry_doc},{name:'Insurance certificate',expiry:row.insurance_expiry_date,onFile:!!row.insurance_expiry_doc}]}));
             const allCouriers=data.couriers.map(row=>({id:'COU-'+row.courier_id,dbId:Number(row.courier_id),name:row.name,email:row.email,phone:row.phone,status:Number(row.is_available)?'available':'offline',mode:row.regime_type||'Not selected',vehicleId:null,orderId:null,rating:row.rating===null?null:Number(row.rating),deliveries:Number(row.deliveries),removed:!!row.closed_at||!!row.removed_at||row.approval_status!=='approved'}));
             knownVehicles.clear();knownCouriers.clear();for(const item of allVehicles)knownVehicles.set(item.id,item);for(const person of allCouriers)knownCouriers.set(person.id,person);
             const active=[],past=[];
