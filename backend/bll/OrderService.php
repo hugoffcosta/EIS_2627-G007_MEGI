@@ -141,6 +141,9 @@ class OrderService
         foreach ($rows as &$row) {
             $id = (int) $row['order_id'];
             $row += $this->orders->findMetadata($id);
+            // WP5: o estafeta só sabe que a encomenda tem código; o código em si é do destinatário
+            $row['has_delivery_code'] = !empty($row['delivery_code']);
+            unset($row['delivery_code']);
             $row['events'] = $this->orders->findEvents($id);
             $products = $this->orders->findProducts($id);
             $row['origin_lng'] = $row['origin_long'];
@@ -254,7 +257,8 @@ class OrderService
             $pickup = ['name' => trim((string) ($data['pickup_point_name'] ?? '')), 'reason' => trim((string) ($data['pickup_point_reason'] ?? ''))];
             if (!$pickup['name'] || mb_strlen($pickup['name']) > 160 || !$pickup['reason'] || mb_strlen($pickup['reason']) > 1000) throw new InvalidArgumentException('Enter a valid pickup point name and reason.');
         }
-        $this->updateStatus($orderId, 'completed', compact('photo', 'signature', 'pickup'));
+        $code = trim((string) ($data['delivery_code'] ?? ''));   // WP5: código dado pelo destinatário
+        $this->updateStatus($orderId, 'completed', compact('photo', 'signature', 'pickup', 'code'));
     }
 
     private function podImage(?array $file): ?array
@@ -431,6 +435,9 @@ class OrderService
                 throw new DomainException('This vehicle has insufficient remaining capacity.');
             }
             $this->orders->assign($orderId, $courierId, $vehicleId, $this->courierNow());
+            // WP5: código aleatório para o destinatário (notificação + ficheiro .txt)
+            require_once __DIR__ . '/DeliveryCodeService.php';
+            (new DeliveryCodeService())->generate($orderId);
             Database::commit();
         } catch (Throwable $e) { Database::rollBack(); throw $e; }
     }
@@ -468,6 +475,9 @@ class OrderService
             $at = $this->courierNow();
             if ($phase === 'completed') {
                 if (!$proof) throw new DomainException('Submit the proof of delivery to complete this order.');
+                // WP5: sem o código certo do destinatário, a encomenda não fica entregue
+                require_once __DIR__ . '/DeliveryCodeService.php';
+                (new DeliveryCodeService())->verify($order, (string) ($proof['code'] ?? ''), $proof['pickup'] !== null, $at);
                 $this->orders->storePod($orderId, $proof['photo'], $proof['signature'], $at, $proof['pickup']);
             }
             $this->orders->updateCourierStatus($orderId, (int) $session['courier_id'], $phase, $statuses[$phase], $at);

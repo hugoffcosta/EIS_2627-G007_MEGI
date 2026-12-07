@@ -119,3 +119,7 @@
 @media (max-width:600px){.client-profile-page .courier-navbar .nav-links{flex-wrap:wrap;justify-content:flex-start;gap:14px 18px;}.client-profile-page .client-home-grid{grid-template-columns:1fr;}.client-profile-page .client-order-form .form-grid,.client-profile-form .form-grid{grid-template-columns:1fr;}.client-profile-page .client-card{padding:22px 18px;}.client-profile-page .client-map-title{align-items:flex-start;flex-direction:column;}.client-map{height:290px;}.client-orders-controls{grid-template-columns:1fr;}.client-order-card{padding:20px;}.client-order-card .client-order-meta{grid-template-columns:1fr 1fr;}.client-profile-page .courier-hero h1{font-size:clamp(40px,10vw,64px);}.client-profile-page .client-capacity-summary{gap:12px;}.client-profile-page .client-view-heading{font-size:39px;}.client-form-actions>*{flex:1 1 150px;}.client-order-price{align-items:flex-start;flex-direction:column;padding:19px;}.client-payment-options{grid-template-columns:1fr;} }
 
 #client-order-price-note { white-space: pre-line; }
+
+/* WP5: delivery code */
+.client-delivery-code { margin: 12px 0 0; font-size: 14px; }
+.client-delivery-code strong { font-family: var(--font-mono, monospace); font-size: 18px; letter-spacing: .15em; margin-left: 6px; }

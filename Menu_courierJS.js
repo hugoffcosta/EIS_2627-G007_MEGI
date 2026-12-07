@@ -1043,6 +1043,15 @@ document.addEventListener('click', async event => {
         if(podSaving || !canSubmitPod(order))return;
         podTarget=order;podPickupPoint=pickupPoint;$('pod-submit-form').reset();releasePodPreviews();clearPodSignature();
         $('pod-pickup-fields').hidden=!pickupPoint;$('pod-pickup-fields').disabled=!pickupPoint;
+        // WP5: código do destinatário (não é pedido na entrega num ponto de recolha)
+        let codeField=$('pod-delivery-code');
+        if(!codeField){
+            const group=el('div','form-group pod-code-group'),label=el('label','','Recipient delivery code *');
+            codeField=el('input');codeField.id='pod-delivery-code';codeField.inputMode='numeric';codeField.maxLength=6;codeField.autocomplete='off';codeField.placeholder='000000';label.htmlFor=codeField.id;
+            group.append(label,codeField,el('p','pod-hint','Ask the recipient for the 6-digit code they received when you accepted the order.'));
+            $('pod-submit-feedback').before(group);
+        }
+        codeField.value='';codeField.closest('.pod-code-group').hidden=pickupPoint||!order.hasDeliveryCode;
         $('pod-submit-title').textContent=pickupPoint?'Pickup point delivery':'Proof of delivery';
         $('pod-introduction').textContent=pickupPoint?'Enter the reason and pickup point name, then add an order photo or the signature of the person responsible for the pickup point. At least one is required; you can provide both.':"Add a delivery photo or the client's signature to complete this order. At least one is required; you can provide both.";
         $('pod-photo-title').textContent=pickupPoint?'Order photo':'Delivery photo';
@@ -1105,6 +1114,8 @@ document.addEventListener('click', async event => {
         const pickupError=pickupPoint&&(!pickupPoint.reason||pickupPoint.reason.length>1000)?'Enter the reason for delivery to the pickup point (up to 1,000 characters).':pickupPoint&&(!pickupPoint.name||pickupPoint.name.length>160)?'Enter the pickup point name (up to 160 characters).':'';
         const error=pickupError||(!photo&&!signatureFile&&!podInk?'Add a delivery photo or a signature to complete this order.':'')
             ||(photo?imageError(photo):'')||(signatureFile?imageError(signatureFile):'');
+        const deliveryCode=!podPickupPoint&&order.hasDeliveryCode?$('pod-delivery-code').value.trim():'';
+        if(!error&&!podPickupPoint&&order.hasDeliveryCode&&!/^[0-9]{6}$/.test(deliveryCode)){$('pod-submit-feedback').textContent='Enter the 6-digit delivery code given by the recipient.';return;}
         if(error){$('pod-submit-feedback').textContent=error;return;}
         podSaving=true;
         const controls=[...podDialog.querySelectorAll('button,input,textarea')];controls.forEach(control=>{control.disabled=true;});
@@ -1115,10 +1126,10 @@ document.addEventListener('click', async event => {
             if(!canSubmitPod(order))throw new Error('This order is no longer available for POD submission.');
             const savedAt=new Date().toISOString();
             await podRecord(order.id,{orderId:order.id,photo,signature,client:order.client,savedAt});
-            const metadata={savedAt,client:order.client,...(pickupPoint?{pickupPoint}:{})};
+            const metadata={savedAt,client:order.client,deliveryCode,...(pickupPoint?{pickupPoint}:{})};
             if(!await change('completed',order,metadata)) {
                 podRecords.delete(order.id);
-                throw new Error('The order is no longer active. Reopen its details to check the POD.');
+                throw new Error(lastChangeError||'The order is no longer active. Reopen its details to check the POD.');
             }
             podDialog.close();showOrderDetails(order,'Completed');
         } catch(error){$('pod-submit-feedback').textContent=error.message||'Could not save the POD. Please try again.';}
@@ -1150,7 +1161,9 @@ document.addEventListener('click', async event => {
         } catch(error){if(version===podViewVersion)loading.textContent=error.message;}
     }
 
+    let lastChangeError='';
     async function change(action,order,pod = null,vehicleId = null,cancellation = null) {
+        lastChangeError='';
 
         if(action==='accept'&&!vehicleId) {
             if(!isAvailable()){feedback.textContent='Go available before accepting an order.';return false;}
@@ -1185,11 +1198,12 @@ document.addEventListener('click', async event => {
                 if(evidence.photo)body.append('photo',evidence.photo,evidence.photo.name||'delivery-photo.jpg');
                 if(evidence.signature)body.append('signature',evidence.signature,evidence.signature.name||'signature.png');
                 if(pod.pickupPoint){body.append('pickup_point_name',pod.pickupPoint.name);body.append('pickup_point_reason',pod.pickupPoint.reason);}
+                if(pod.deliveryCode)body.append('delivery_code',pod.deliveryCode);
                 options={method:'POST',body};
             }else{body=action==='accept'?{order_id:order.databaseId,vehicle_id:Number(vehicleId)}:{order_id:order.databaseId,status:action};options={method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)};}
             const response=await fetch('backend/api/orders.php?action='+endpoint,options),data=await response.json();
             if(!response.ok||!data.ok){
-                const message=data.error||'Could not update this order.';
+                const message=data.error||'Could not update this order.';lastChangeError=message;
                 feedback.textContent=message;$('order-accept-feedback').textContent=message;$('order-status-error').textContent=message;return false;
             }
             await loadCourierOrders();await loadAvailableOrders();
@@ -1979,7 +1993,7 @@ document.addEventListener('click', async event => {
             const current=state(),active=[],history=[];
             for(const row of data.orders){
                 const phase=row.courier_phase||({delivered:'completed',cancelled:'cancelled',in_transit:'in_transit'}[row.order_status])||'initiated';
-                const order={...serverOffer(row),id:'ORD-'+row.order_id,vehicleId:String(row.vehicle_id||''),vehicle:[row.vehicle_name,row.license_plate].filter(Boolean).join(' · '),statusUpdatedAt:String(row.status_updated_at||row.created_at).replace(' ','T'),orderStatus:row.order_status,rtoReason:row.rto_reason||'',rtoFee:row.rto_fee!==null?Number(row.rto_fee):null,actualWeight:row.actual_weight_kg!==null?Number(row.actual_weight_kg):null,routeId:row.route_id?Number(row.route_id):null,stopSequence:Number(row.stop_sequence||1)};
+                const order={...serverOffer(row),id:'ORD-'+row.order_id,vehicleId:String(row.vehicle_id||''),vehicle:[row.vehicle_name,row.license_plate].filter(Boolean).join(' · '),statusUpdatedAt:String(row.status_updated_at||row.created_at).replace(' ','T'),orderStatus:row.order_status,rtoReason:row.rto_reason||'',rtoFee:row.rto_fee!==null?Number(row.rto_fee):null,actualWeight:row.actual_weight_kg!==null?Number(row.actual_weight_kg):null,routeId:row.route_id?Number(row.route_id):null,stopSequence:Number(row.stop_sequence||1),hasDeliveryCode:!!row.has_delivery_code};
                 if(['completed','cancelled'].includes(phase))history.push({order,status:orderStatuses.get(phase),completedAt:order.statusUpdatedAt});
                 else active.push({order,phase});
             }
@@ -2010,6 +2024,18 @@ document.addEventListener('click', async event => {
     notifyNewOffers();
     loadWorkPreference();
     setInterval(maybePromptWorkMode,30000);
+    // O staff pode mudar o regime do mês: a página do estafeta acompanha a mudança sem recarregar
+    setInterval(async()=>{
+        if(document.hidden||!preferenceReady)return;
+        try{
+            const response=await fetch('backend/api/work_preference.php',{cache:'no-store'}),data=await response.json();
+            const mode=response.ok&&data.ok?data.preference?.regime_type||null:workPreference;
+            if(mode&&mode!==workPreference){
+                workPreference=mode;saveCourierSession();render();
+                notify({type:'status',title:'Work mode changed',message:`TrustPort staff changed your work mode for this month to ${mode==='express'?'Express':'Standard'}.`,target:'home'});
+            }
+        }catch{}
+    },10000);
     loadAvailableOrders();loadCourierOrders();
     setInterval(()=>{if(!document.hidden){loadAvailableOrders();loadCourierOrders();}},5000);   // novas encomendas pagas aparecem sem recarregar a página
     // WP3: contagem decrescente das propostas (60 s); quando chega a zero, pede a lista atualizada ao servidor

@@ -200,7 +200,7 @@ class OrderDAL
                     pickup_at, requested_delivery_at, expected_delivery_time, distance_km, service_type, price, order_status, notes,
                     (SELECT MIN(p.paid_at) FROM payment p WHERE p.order_id = orders.order_id
                      AND p.payment_type = \'order\' AND p.payment_status = \'approved\') AS paid_at,
-                    actual_weight_kg, rto_fee, rto_reason, created_at, courier_phase, status_updated_at
+                    actual_weight_kg, rto_fee, rto_reason, delivery_code, code_validated_at, created_at, courier_phase, status_updated_at
              FROM orders
              WHERE client_id = ?
              ORDER BY created_at DESC, order_id DESC'

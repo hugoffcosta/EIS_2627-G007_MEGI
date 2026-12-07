@@ -314,3 +314,7 @@ tr:last-child > td { border-bottom: 0; }
 }
 #staff-fleet-feedback { flex-basis: 100%; color: var(--muted); font-size: 13px; }
 #tbody-fleet-dir .main-row button { border: 0; background: transparent; color: var(--petrol); cursor: pointer; padding: 8px; }
+
+/* Staff: work mode of the courier */
+.staff-work-mode { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
+.staff-work-mode select { padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; }

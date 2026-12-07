@@ -645,6 +645,19 @@ function toggleDetailsMap(id, lat1, lon1, lat2, lon2, originName, destName) {
             signature=null;await load(true);await window.refreshStaffArchive?.();
         }catch(error){window.alert(error.message);}finally{blocking=false;button.disabled=false;}
     }
+    // O staff pode mudar o regime (Standard/Express) do estafeta no mês atual
+    async function changeWorkMode(entry,mode,button){
+        const label=mode==='express'?'Express':'Standard';
+        if(!['standard','express'].includes(mode)){window.alert('Choose Standard or Express.');return;}
+        if(mode===entry.work_mode){window.alert(entry.name+' is already in '+label+' mode this month.');return;}
+        if(!window.confirm('Change the work mode of '+entry.name+' to '+label+' for this month? Any delivery proposal waiting for this courier is cancelled and sent to another courier.'))return;
+        button.disabled=true;
+        try{
+            const response=await fetch('backend/api/fleet.php?action=work_mode',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({courier_id:Number(entry.id),regime_type:mode})}),result=await response.json();
+            if(!response.ok||!result.ok)throw Error(result.error||'Could not change the work mode.');
+            signature=null;await load(true);
+        }catch(error){window.alert(error.message);}finally{button.disabled=false;}
+    }
     window.staffFleetFilter=()=>{
         const filter=view.querySelector('.tab-btn-pill.active')?.dataset.filter||'all',query=document.getElementById('search-fleet-dir').value.toLowerCase().trim();
         let visible=0;
@@ -680,6 +693,14 @@ function toggleDetailsMap(id, lat1, lon1, lat2, lon2, originName, destName) {
             const message=node(entry.email?'a':'button',company?'Message Company Manager':'Message Courier','btn btn-message');
             if(entry.email){message.href='mailto:'+encodeURIComponent(entry.email)+'?subject='+encodeURIComponent('TrustPort · '+entry.code);}else{message.type='button';message.disabled=true;message.title='No email recorded';}
             const blockProfile=node('button',company?'Block Company':'Block Courier','btn btn-block');blockProfile.type='button';blockProfile.addEventListener('click',()=>blockRecord(company?'company':'courier',entry.id,entry.name,blockProfile));
+            if(!company){
+                const modeLine=node('div',null,'staff-work-mode'),select=node('select'),change=node('button','Change work mode','btn btn-view');
+                select.setAttribute('aria-label','Work mode of '+entry.name+' this month');
+                for(const [value,text] of [['','Not chosen yet'],['standard','Standard'],['express','Express']]){const option=node('option',text);option.value=value;option.disabled=value==='';select.append(option);}
+                select.value=entry.work_mode||'';change.type='button';
+                change.addEventListener('click',()=>changeWorkMode(entry,select.value,change));
+                modeLine.append(node('strong','Work mode (this month): '),select,change);left.append(modeLine);
+            }
             contactActions.append(message,document.createTextNode(' '),blockProfile);left.append(contactActions);
             right.append(node('h4','Fleet & Validation Documentation'));
             const vehicles=node('div',null,'staff-fleet-vehicles'),documents=node('div',null,'staff-fleet-document-list');

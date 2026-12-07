@@ -10,6 +10,11 @@ try {
     } elseif ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_GET['action'] ?? '') === 'block') {
         $body=json_decode(file_get_contents('php://input'),true);if(!is_array($body))throw new InvalidArgumentException('Invalid block request.');
         $data=$service->block($body);
+    } elseif ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_GET['action'] ?? '') === 'work_mode') {
+        // Staff: mudar o regime (Standard/Express) do estafeta no mês atual
+        $body = json_decode(file_get_contents('php://input'), true);
+        if (!is_array($body)) throw new InvalidArgumentException('Invalid work mode request.');
+        $data = $service->setWorkMode($body);
     } elseif ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_GET['action'] ?? '') === 'remove_vehicle') {
         $body=json_decode(file_get_contents('php://input'),true);
         if(!is_array($body))throw new InvalidArgumentException('Invalid vehicle removal request.');

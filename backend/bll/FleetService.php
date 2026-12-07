@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/AuthService.php';
 require_once __DIR__ . '/../dal/FleetDAL.php';
+require_once __DIR__ . '/../dal/UserDAL.php';
 
 class FleetService
 {
@@ -30,7 +31,7 @@ class FleetService
                 'company_id' => $courier['company_id'], 'company_name' => $courier['company_name'],
                 'nif' => $courier['nif'], 'iban' => $courier['iban'],
                 'email' => $courier['email'], 'phone' => $courier['phone'], 'address' => $courier['address'],
-                'status' => $status, 'vehicles' => array_values($vehicles)];
+                'status' => $status, 'vehicles' => array_values($vehicles), 'work_mode' => $courier['work_mode']];
         }
         $companyRows = [];
         foreach ($data['companies'] as $company) {
@@ -77,5 +78,30 @@ class FleetService
     {
         $user = AuthService::requireRole('courier');
         return (new FleetDAL())->availability((int) $user['courier_id'], $available);
+    }
+
+    /** O staff muda o regime de trabalho (Standard/Express) do estafeta no mês atual. */
+    public function setWorkMode(array $data): array
+    {
+        AuthService::requireRole('staff');
+        $courierId = filter_var($data['courier_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        $regime = $data['regime_type'] ?? '';
+        if (!$courierId || !in_array($regime, ['standard', 'express'], true)) {
+            throw new InvalidArgumentException('Choose a courier and Standard or Express.');
+        }
+        $now = new DateTimeImmutable('now', new DateTimeZone('Europe/Lisbon'));
+        $db = Database::getConnection();
+        $db->beginTransaction();
+        try {
+            $userId = (new FleetDAL())->setWorkMode($courierId, $regime, (int) $now->format('n'), (int) $now->format('Y'), $now->format('Y-m-d H:i:s'));
+            if ($userId === null) throw new DomainException('Courier not found or not approved.');
+            (new UserDAL())->createNotification($userId, null, 'work_mode', sprintf(
+                'TrustPort staff changed your work mode for %s to %s.', $now->format('F Y'), $regime === 'express' ? 'Express' : 'Standard'));
+            $db->commit();
+        } catch (Throwable $e) {
+            if ($db->inTransaction()) $db->rollBack();
+            throw $e;
+        }
+        return ['courier_id' => $courierId, 'work_mode' => $regime];
     }
 }

@@ -10,6 +10,8 @@ class FleetDAL
                                 FROM company WHERE approval_status='approved' AND closed_at IS NULL AND account_status='active' AND blocked_at IS NULL ORDER BY company_name")->fetchAll();
         $couriers = $db->query("SELECT cp.courier_id, cp.company_id, cp.is_available, u.name, u.nif, u.email, u.phone,
                 cp.address, cp.iban, c.company_name,
+                (SELECT wp.regime_type FROM work_preference wp WHERE wp.courier_id=cp.courier_id
+                   AND wp.month=MONTH(CURDATE()) AND wp.year=YEAR(CURDATE()) ORDER BY wp.preference_id DESC LIMIT 1) AS work_mode,
                 EXISTS (SELECT 1 FROM route r JOIN route_order ro ON ro.route_id=r.route_id
                         JOIN orders o ON o.order_id=ro.order_id
                         WHERE r.courier_id=cp.courier_id AND r.route_status IN ('initiated','in_progress')
@@ -118,5 +120,32 @@ class FleetDAL
         $query = $db->prepare('SELECT is_available FROM courier_profile WHERE courier_id=?');
         $query->execute([$courierId]);
         return (bool) $query->fetchColumn();
+    }
+
+    /**
+     * O staff muda o regime (Standard/Express) do estafeta para o mês indicado.
+     * As propostas em curso desse estafeta deixam de valer (podiam ser do regime antigo).
+     * Devolve o user_id do estafeta (para a notificação) ou null se não existir.
+     */
+    public function setWorkMode(int $courierId, string $regime, int $month, int $year, string $at): ?int
+    {
+        $db = Database::getConnection();
+        $q = $db->prepare("SELECT user_id FROM courier_profile WHERE courier_id=? AND approval_status='approved' AND removed_at IS NULL FOR UPDATE");
+        $q->execute([$courierId]);
+        $userId = $q->fetchColumn();
+        if ($userId === false) return null;
+        $q = $db->prepare('SELECT preference_id FROM work_preference WHERE courier_id=? AND month=? AND year=? ORDER BY preference_id DESC LIMIT 1');
+        $q->execute([$courierId, $month, $year]);
+        $preferenceId = $q->fetchColumn();
+        if ($preferenceId === false) {
+            $q = $db->prepare('INSERT INTO work_preference (courier_id, regime_type, month, year) VALUES (?, ?, ?, ?)');
+            $q->execute([$courierId, $regime, $month, $year]);
+        } else {
+            $q = $db->prepare('UPDATE work_preference SET regime_type=? WHERE preference_id=?');
+            $q->execute([$regime, $preferenceId]);
+        }
+        $q = $db->prepare("UPDATE dispatch_offer SET response='expired', responded_at=? WHERE courier_id=? AND response='pending'");
+        $q->execute([$at, $courierId]);
+        return (int) $userId;
     }
 }
