@@ -396,7 +396,7 @@ class OrderDAL
     public function findPaymentByReference(string $reference, bool $lock = false): ?array
     {
         $stmt = $this->db->prepare(
-            'SELECT p.payment_id, p.payment_status, p.order_id, o.client_id, o.price, o.order_status,
+            'SELECT p.payment_id, p.payment_status, p.payment_type, p.order_id, o.client_id, o.price, o.order_status,
                     o.service_type, o.pickup_at, o.requested_delivery_at, o.platform_commission_percent
              FROM payment p
              JOIN orders o ON o.order_id = p.order_id

@@ -1360,7 +1360,27 @@ document.addEventListener('click', async event => {
         } catch { $('order-status-error').textContent='Could not update this order. Please try again.'; }
         finally {statusSaving=false;$('save-order-status').disabled=false;}
     });
-
+    // WP4: o estafeta regista o peso real na recolha. Se for maior do que o declarado, o servidor recalcula o preço e põe a encomenda em RTO.
+    function openReweigh(order){
+        const dialog=el('dialog','courier-dialog'),form=el('form'),group=el('div','form-group'),label=el('label','','Real weight (kg) *'),input=el('input'),msg=el('p','profile-feedback'),actions=el('div','dialog-actions'),cancel=el('button','back-button','Cancel'),save=el('button','next-button','Save weight');
+        input.type='number';input.min='0.01';input.step='0.01';input.required=true;input.id='reweigh-weight';label.htmlFor=input.id;
+        cancel.type='button';save.type='submit';msg.setAttribute('role','status');
+        group.append(label,input);actions.append(cancel,save);
+        form.append(el('h2','',`Re-weigh ${order.id}`),el('p','',`Declared weight: ${amount(order.weight,'kg')}`),group,msg,actions);
+        dialog.append(form);document.body.append(dialog);
+        cancel.addEventListener('click',()=>dialog.close());dialog.addEventListener('close',()=>dialog.remove());
+        form.addEventListener('submit',async event=>{
+            event.preventDefault();if(!form.reportValidity())return;save.disabled=true;msg.textContent='Saving…';
+            try{
+                const response=await fetch('backend/api/reweigh.php?action=measure',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({order_id:order.databaseId,actual_weight_kg:Number(input.value)})}),data=await response.json();
+                if(!response.ok||!data.ok)throw Error(data.error||'Could not save the weight.');
+                dialog.close();await loadCourierOrders();
+                notify(data.rto?{type:'status',title:'Order on hold (RTO)',message:`${order.id}: ${data.reason}`,target:'orders',orderId:order.id}
+                               :{type:'status',title:'Weight recorded',message:`${order.id}: ${amount(data.actual_weight_kg,'kg')} is within the declared weight.`,target:'orders',orderId:order.id});
+            }catch(error){msg.textContent=error.message;save.disabled=false;}
+        });
+        dialog.showModal();
+    }
     const cancellationDialog=$('order-cancel-dialog'),cancellationForm=$('order-cancel-form');
     let cancellationOrderId=null,cancellationSaving=false;
     for(const [value,label]of cancellationReasons) {
@@ -1769,7 +1789,17 @@ document.addEventListener('click', async event => {
             $('active-order-vehicle').textContent=order.vehicle;
             $('active-order-service').replaceChildren(serviceBadge(order),el('p','order-timing',timingText(order)));
             $('order-earnings').textContent=euros(order.earnings);
-
+            // WP4: aviso RTO e botão de re-pesagem
+            if(order.orderStatus==='rto')$('active-order-status').textContent='ON HOLD (RTO)';
+            let rtoBox=$('active-order-rto');
+            if(!rtoBox){rtoBox=el('p','available-order-capacity-error');rtoBox.id='active-order-rto';$('open-order-status').before(rtoBox);}
+            rtoBox.hidden=order.orderStatus!=='rto';
+            rtoBox.textContent=order.orderStatus==='rto'?`Delivery on hold (RTO): do not continue. Waiting for the client to pay ${euros(order.rtoFee)}. ${order.rtoReason}`:'';
+            let reweigh=$('open-reweigh');
+            if(!reweigh){reweigh=el('button','back-button','Record real weight');reweigh.type='button';reweigh.id='open-reweigh';$('open-order-status').after(reweigh);
+                reweigh.addEventListener('click',()=>{const item=selectedOrder(state());if(item)openReweigh(item.order);});}
+            reweigh.hidden=order.actualWeight!=null||order.orderStatus==='rto';
+            $('open-order-status').disabled=order.orderStatus==='rto';
         }
         renderActiveOrders(s);
         renderIncidentOrders(s);
@@ -1864,7 +1894,7 @@ document.addEventListener('click', async event => {
             const current=state(),active=[],history=[];
             for(const row of data.orders){
                 const phase=row.courier_phase||({delivered:'completed',cancelled:'cancelled',in_transit:'in_transit'}[row.order_status])||'initiated';
-                const order={...serverOffer(row),id:'ORD-'+row.order_id,vehicleId:String(row.vehicle_id||''),vehicle:[row.vehicle_name,row.license_plate].filter(Boolean).join(' · '),statusUpdatedAt:String(row.status_updated_at||row.created_at).replace(' ','T')};
+                const order={...serverOffer(row),id:'ORD-'+row.order_id,vehicleId:String(row.vehicle_id||''),vehicle:[row.vehicle_name,row.license_plate].filter(Boolean).join(' · '),statusUpdatedAt:String(row.status_updated_at||row.created_at).replace(' ','T'),orderStatus:row.order_status,rtoReason:row.rto_reason||'',rtoFee:row.rto_fee!==null?Number(row.rto_fee):null,actualWeight:row.actual_weight_kg!==null?Number(row.actual_weight_kg):null};
                 if(['completed','cancelled'].includes(phase))history.push({order,status:orderStatuses.get(phase),completedAt:order.statusUpdatedAt});
                 else active.push({order,phase});
             }

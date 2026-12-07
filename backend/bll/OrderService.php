@@ -796,6 +796,11 @@ class OrderService
         if ($payment === null || (int) $payment['client_id'] !== (int) $session['client_id']) {
             throw new DomainException('Payment not found.');
         }
+                // WP4: o pagamento da diferença (RTO) volta pela mesma página; quem o trata é o ReweighService
+        if (($payment['payment_type'] ?? 'order') === 'rto') {
+            require_once __DIR__ . '/ReweighService.php';
+            return (new ReweighService())->confirmRtoPayment($reference);
+        }
         $orderId = (int) $payment['order_id'];
 
         // Já tratado antes (ex.: a página foi recarregada): não repete nada
@@ -853,7 +858,7 @@ class OrderService
     }
 
     /** Pedido HTTP à API do MockGateway, com a chave secreta (Bearer). */
-    private function gateway(string $method, string $path, ?array $body = null): array
+    public function gateway(string $method, string $path, ?array $body = null): array
     {
         if (!function_exists('curl_init')) {
             throw new RuntimeException('The PHP curl extension is required for payments.', 500);
