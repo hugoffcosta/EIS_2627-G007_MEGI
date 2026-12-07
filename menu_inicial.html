@@ -6,8 +6,8 @@
   <meta name="description" content="TrustPort — Trust in every move.">
   <meta name="theme-color" content="#083e43">
   <title>TrustPort | Trust in every move.</title>
-  <link rel="stylesheet" href="menu_inicial.css?v=2">
-  <script src="menu_inicial.js?v=20261206-staff-default-4" defer></script>
+  <link rel="stylesheet" href="menu_inicial.css?v=3">
+  <script src="menu_inicial.js?v=20261207-public-fleet-1" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main" data-en="Skip to content" data-pt="Saltar para o conteúdo">Skip to content</a>
@@ -108,7 +108,12 @@
         <div><dt data-en="Completed deliveries" data-pt="Entregas concluídas">Completed deliveries</dt><dd data-metric="completedDeliveries">—</dd></div>
         <div><dt data-en="Approved couriers" data-pt="Transportadores aprovados">Approved couriers</dt><dd data-metric="approvedCarriers">—</dd></div>
         <div><dt data-en="Registered clients" data-pt="Clientes registados">Registered clients</dt><dd data-metric="registeredClients">—</dd></div>
+        <div><dt data-en="Routes today" data-pt="Rotas hoje">Routes today</dt><dd data-metric="routesToday">—</dd></div>
       </dl>
+      <div class="fleet-by-type">
+        <h3 id="fleet-heading" data-en="Couriers and vehicles by type" data-pt="Estafetas e veículos por tipo">Couriers and vehicles by type</h3>
+        <ul id="fleet-type-list" class="fleet-type-list" aria-labelledby="fleet-heading" aria-live="polite"></ul>
+      </div>
       <noscript><p>Ativa o JavaScript para consultar as métricas de demonstração. / Enable JavaScript to view the demo metrics.</p></noscript>
     </section>
 

@@ -361,6 +361,7 @@
 const navigation = document.querySelector('#main-navigation');
 let language = document.documentElement.lang === 'pt' ? 'pt' : 'en';
 let homepageMetrics = null;
+let homepageFleet = [];
 let homepageMetricsLoading = false;
 function setLanguage(value) {
   language = value;
@@ -656,6 +657,36 @@ function renderHomepageMetrics() {
   document.querySelectorAll('[data-metric]').forEach(element => {
     element.textContent = homepageMetrics ? formatter.format(homepageMetrics[element.dataset.metric]) : '—';
   });
+  renderHomepageFleet(formatter);
+}
+
+// Sprint 2: estafetas e veículos aprovados por tipo de veículo (dados agregados, sem login)
+const VEHICLE_TYPE_NAMES = {bicycle:['Bicycle','Bicicleta'],motorcycle:['Motorcycle','Mota'],car:['Car','Carro'],van:['Van','Carrinha'],truck:['Truck','Camião']};
+function renderHomepageFleet(formatter) {
+  const list = document.querySelector('#fleet-type-list');
+  if (!list) return;
+  const pt = language === 'pt';
+  if (!homepageFleet.length) {
+    const empty = document.createElement('li');
+    empty.className = 'fleet-type-empty';
+    empty.textContent = homepageMetrics ? (pt ? 'Ainda não há veículos aprovados.' : 'No approved vehicles yet.') : '—';
+    list.replaceChildren(empty);
+    return;
+  }
+  list.replaceChildren(...homepageFleet.map(row => {
+    const item = document.createElement('li'), name = document.createElement('strong');
+    name.textContent = (VEHICLE_TYPE_NAMES[row.type] || [row.type, row.type])[pt ? 1 : 0];
+    item.append(name);
+    for (const [count, singular, plural] of [
+      [row.vehicles, pt ? 'veículo' : 'vehicle', pt ? 'veículos' : 'vehicles'],
+      [row.couriers, pt ? 'estafeta' : 'courier', pt ? 'estafetas' : 'couriers']]) {
+      const line = document.createElement('span'), value = document.createElement('b');
+      value.textContent = formatter.format(count);
+      line.append(value, ' ' + (count === 1 ? singular : plural));
+      item.append(line);
+    }
+    return item;
+  }));
 }
 
 async function loadHomepageMetrics() {
@@ -663,9 +694,9 @@ async function loadHomepageMetrics() {
   homepageMetricsLoading=true;
   try {
     const response=await fetch('backend/api/homepage_metrics.php',{cache:'no-store'}),data=await response.json();
-    if(!response.ok||!data.ok||!data.metrics||!['completedDeliveries','approvedCarriers','registeredClients'].every(key=>Number.isSafeInteger(data.metrics[key])&&data.metrics[key]>=0))throw Error('Statistics unavailable');
-    homepageMetrics=data.metrics;
-  } catch(error) { homepageMetrics=null; }
+    if(!response.ok||!data.ok||!data.metrics||!['completedDeliveries','approvedCarriers','registeredClients','routesToday'].every(key=>Number.isSafeInteger(data.metrics[key])&&data.metrics[key]>=0))throw Error('Statistics unavailable');
+    homepageMetrics=data.metrics;homepageFleet=Array.isArray(data.fleet)?data.fleet.filter(row=>typeof row.type==='string'&&Number.isSafeInteger(row.vehicles)&&Number.isSafeInteger(row.couriers)):[];
+  } catch(error) { homepageMetrics=null;homepageFleet=[]; }
   finally {homepageMetricsLoading=false;renderHomepageMetrics();}
 }
 loadHomepageMetrics();setInterval(loadHomepageMetrics,5000);

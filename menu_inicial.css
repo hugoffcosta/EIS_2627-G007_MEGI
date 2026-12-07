@@ -314,7 +314,7 @@ html.home-page { font-family: "Segoe UI", Arial, sans-serif; }
 :where(html.home-page) .metrics-caption { display: flex; justify-content: space-between; align-items: center; gap: 20px; }
 :where(html.home-page) .metrics-caption h2 { font-size: 20px; letter-spacing: -.02em; margin: 0; }
 :where(html.home-page) .metrics-caption > span { font-size: 11px; color: #60766c; }
-:where(html.home-page) .metrics-list { display: grid; grid-template-columns: repeat(3,1fr); margin: 27px 0 0; gap: 35px; }
+:where(html.home-page) .metrics-list { display: grid; grid-template-columns: repeat(4,1fr); margin: 27px 0 0; gap: 35px; }
 :where(html.home-page) .metrics-list > div { display: flex; flex-direction: column; border-top: 2px solid #c8dfd3; padding-top: 17px; }
 :where(html.home-page) .metrics-list dt { font-size: 14px; color: #526c62; }
 :where(html.home-page) .metrics-list dd { order: -1; margin: 0 0 5px; font-size: clamp(36px,4vw,50px); font-weight: 700; letter-spacing: -.05em; line-height: 1.2; color: var(--petrol); font-variant-numeric: tabular-nums; }
@@ -1006,3 +1006,13 @@ html.home-page { font-family: "Segoe UI", Arial, sans-serif; }
 :where(html.home-page) .dashboard-body-grid.single-panel {
   grid-template-columns: 1fr !important;
 }
+
+/* Sprint 2: public couriers and vehicles by type. */
+:where(html.home-page) .fleet-by-type { margin-top: 34px; }
+:where(html.home-page) .fleet-by-type h3 { font-size: 16px; margin: 0 0 14px; color: var(--petrol); }
+:where(html.home-page) .fleet-type-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; list-style: none; margin: 0; padding: 0; }
+:where(html.home-page) .fleet-type-list li { display: flex; flex-direction: column; gap: 4px; padding: 16px 18px; border: 1px solid #c8dfd3; border-radius: 16px; background: #f5faf7; color: #526c62; font-size: 14px; }
+:where(html.home-page) .fleet-type-list strong { color: var(--petrol); font-size: 15px; margin-bottom: 4px; }
+:where(html.home-page) .fleet-type-list b { color: var(--petrol); font-size: 20px; font-variant-numeric: tabular-nums; }
+:where(html.home-page) .fleet-type-list .fleet-type-empty { grid-column: 1 / -1; }
+@media(max-width:900px) and (min-width:601px) { :where(html.home-page) .metrics-list { grid-template-columns: repeat(2,1fr); } }
