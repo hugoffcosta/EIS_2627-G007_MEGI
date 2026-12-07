@@ -1388,6 +1388,50 @@ document.addEventListener('click', async event => {
         });
         dialog.showModal();
     }
+    // WP2: o estafeta escolhe várias encomendas ativas e o veículo; o servidor valida o peso e o volume totais
+    function openCombineRoute(){
+        const candidates=state().activeOrders.map(item=>item.order).filter(order=>['assigned','in_transit'].includes(order.orderStatus));
+        if(candidates.length<2)return;
+        const chosen=[],vehicles=fleetVehicles().filter(vehicle=>vehicle.approved);
+        const dialog=el('dialog','courier-dialog'),form=el('form'),msg=el('p','profile-feedback'),summary=el('p','combine-summary');msg.setAttribute('role','status');summary.setAttribute('aria-live','polite');
+        const ordersBox=el('fieldset','combine-group');ordersBox.append(el('legend','','1. Select the orders, in the order you will do them'));
+        for(const order of candidates){
+            const label=el('label','combine-option'),box=el('input');box.type='checkbox';
+            box.addEventListener('change',()=>{const index=chosen.indexOf(order);if(box.checked&&index<0)chosen.push(order);if(!box.checked&&index>=0)chosen.splice(index,1);update();});
+            label.append(box,el('span','',`${order.id} \u00b7 ${order.origin} \u2192 ${order.destination} \u00b7 ${amount(order.weight,'kg')} / ${amount(order.volume,'m\u00b3')}`));ordersBox.append(label);
+        }
+        const vehicleBox=el('fieldset','combine-group');vehicleBox.append(el('legend','','2. Choose the vehicle for the whole route'));
+        for(const vehicle of vehicles){
+            const label=el('label','combine-option'),radio=el('input');radio.type='radio';radio.name='combine_vehicle';radio.value=vehicle.id;radio.addEventListener('change',update);
+            label.append(radio,el('span','',`${vehicle.name} \u00b7 ${vehicle.plate} \u00b7 limit ${amount(vehicle.maxWeight,'kg')} / ${amount(vehicle.maxVolume,'m\u00b3')}`));vehicleBox.append(label);
+        }
+        if(!vehicles.length)vehicleBox.append(el('p','','No approved vehicle is available.'));
+        const selectedVehicle=()=>vehicles.find(vehicle=>vehicle.id===form.querySelector('[name="combine_vehicle"]:checked')?.value);
+        function update(){
+            const weight=chosen.reduce((total,order)=>total+(order.actualWeight??order.weight??0),0),volume=chosen.reduce((total,order)=>total+(order.volume||0),0),vehicle=selectedVehicle();
+            summary.textContent=chosen.length<2?'Select at least two orders.':`Stops: ${chosen.map(order=>order.id).join(' \u2192 ')} | Total: ${amount(weight,'kg')} / ${amount(volume,'m\u00b3')}`+(vehicle?` | Vehicle limit: ${amount(vehicle.maxWeight,'kg')} / ${amount(vehicle.maxVolume,'m\u00b3')}`:'');
+            summary.classList.toggle('is-over',!!vehicle&&chosen.length>1&&(weight>vehicle.maxWeight+1e-8||volume>vehicle.maxVolume+1e-8));
+        }
+        const actions=el('div','dialog-actions'),cancel=el('button','back-button','Cancel'),save=el('button','next-button','Combine route');cancel.type='button';save.type='submit';actions.append(cancel,save);
+        form.append(el('h2','','Combine orders into one route'),el('p','','The server checks that the total weight and volume fit the chosen vehicle. The map then shows every pickup first and every drop-off after, in this order.'),ordersBox,vehicleBox,summary,msg,actions);
+        dialog.append(form);document.body.append(dialog);
+        cancel.addEventListener('click',()=>dialog.close());dialog.addEventListener('close',()=>dialog.remove());
+        form.addEventListener('submit',async event=>{
+            event.preventDefault();
+            const vehicle=selectedVehicle();
+            if(chosen.length<2){msg.textContent='Select at least two orders.';return;}
+            if(!vehicle){msg.textContent='Choose the vehicle for the route.';return;}
+            save.disabled=true;msg.textContent='Checking capacity and combining…';
+            try{
+                const response=await fetch('backend/api/routes.php?action=merge',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({order_ids:chosen.map(order=>order.databaseId),vehicle_id:Number(vehicle.id)})}),data=await response.json();
+                if(!response.ok||!data.ok)throw Error(data.error||'Could not combine these orders.');
+                dialog.close();await loadCourierOrders();
+                const current=state();current.selectedOrderId=chosen[0].id;write(key,current);render();
+                notify({type:'order',title:'Route combined',message:`${chosen.map(order=>order.id).join(', ')} now share route R-${data.route_id} (${amount(data.weight_kg,'kg')} of ${amount(data.max_weight_kg,'kg')}).`,target:'orders',orderId:chosen[0].id});
+            }catch(error){msg.textContent=error.message;save.disabled=false;}
+        });
+        update();dialog.showModal();
+    }
     const cancellationDialog=$('order-cancel-dialog'),cancellationForm=$('order-cancel-form');
     let cancellationOrderId=null,cancellationSaving=false;
     for(const [value,label]of cancellationReasons) {
@@ -1467,6 +1511,8 @@ document.addEventListener('click', async event => {
             button.setAttribute('aria-controls','active-orders');
             button.append(el('strong','',order.id),el('span','active-choice-route',`${order.origin} \u2192 ${order.destination}`),el('span','active-choice-status',orderStatuses.get(item.phase)));
             button.append(el('span','active-choice-vehicle',order.vehicle),details(order,true,true));
+            const mates=s.activeOrders.filter(item=>order.routeId&&item.order.routeId===order.routeId).length;
+            if(mates>1)button.append(el('span','active-choice-route',`Route R-${order.routeId} \u00b7 stop ${order.stopSequence} of ${mates}`));
             button.addEventListener('click',()=>{
                 const current=state();
                 if(!current.activeOrders.some(item=>item.order.id===order.id))return;
@@ -1672,11 +1718,11 @@ document.addEventListener('click', async event => {
             layers?.clearLayers();mapBounds=null;loadedKey='';
             $('tracking-distance').textContent='\u2014';
         }
-        function addMarker(L,point,label,street,destination=false) {
+        function addMarker(L,point,label,street,destination=false,mark='') {
             const popup=document.createElement('div');
             const title=document.createElement('strong');title.textContent=label;
             const text=document.createElement('p');text.textContent=street;popup.append(title,text);
-            const icon=L.divIcon({className:`delivery-map-marker${destination?' delivery-map-destination':''}`,html:`<span aria-hidden="true">${destination?'D':'P'}</span>`,iconSize:[30,30],iconAnchor:[15,15]});
+            const icon=L.divIcon({className:`delivery-map-marker${destination?' delivery-map-destination':''}${mark?' is-stop':''}`,html:`<span aria-hidden="true">${mark||(destination?'D':'P')}</span>`,iconSize:[30,30],iconAnchor:[15,15]});
             L.marker(latLng(point),{icon,title:label,alt:label,keyboard:true}).bindPopup(popup).bindTooltip(label,{direction:'top'}).addTo(layers);
         }
         async function refresh() {
@@ -1688,6 +1734,30 @@ document.addEventListener('click', async event => {
             try {
                 const L=await mapLibrary();if(token!==version)return;
                 prepareMap(L);layers.clearLayers();
+                // WP2: rota com várias encomendas -> todas as recolhas e depois todas as entregas, pela ordem da rota (OSRM)
+                if(Array.isArray(selected.routeStops)&&selected.routeStops.length>2) {
+                    status.textContent='Locating the route stops\u2026';
+                    const points=[];
+                    for(const stop of selected.routeStops) {
+                        const point=validCoordinates(stop.point)?stop.point:await geocode(address(stop.address,''));
+                        if(token!==version)return;
+                        points.push(point);
+                        addMarker(L,point,`${stop.kind==='pickup'?'Pickup':'Drop-off'} ${stop.n} \u00b7 ${stop.order}`,stop.address,stop.kind==='dropoff',`${stop.kind==='pickup'?'P':'D'}${stop.n}`);
+                    }
+                    mapBounds=L.latLngBounds(points.map(latLng));resizeMap(true);
+                    status.textContent='Calculating the multi-stop road route\u2026';
+                    const route=await cached(routes,key,async()=>{
+                        const data=await mapRequest(`${services.route}${points.map(point=>point.join(',')).join(';')}?overview=full&geometries=geojson&steps=false`),value=data.routes?.[0];
+                        if(data.code!=='Ok'||value?.geometry?.type!=='LineString'||!Array.isArray(value.geometry.coordinates)||value.geometry.coordinates.length<2||!value.geometry.coordinates.every(validCoordinates)||!Number.isFinite(value.distance))throw new Error('No road route was found between these stops.');
+                        return value;
+                    });
+                    if(token!==version)return;
+                    const line=L.polyline(route.geometry.coordinates.map(latLng),{color:'#13866d',weight:5,opacity:.9}).addTo(layers);
+                    mapBounds=line.getBounds();resizeMap(true);
+                    $('tracking-distance').textContent=`${new Intl.NumberFormat('pt-PT',{maximumFractionDigits:1}).format(route.distance/1000)} km`;
+                    status.textContent=`Multi-stop road route: ${selected.routeStops.length} stops (all pickups first, then all drop-offs). Driving time excludes live traffic.`;
+                    retry.hidden=!backgroundError;loadedKey=key;return;
+                }
                 status.textContent='Locating pickup and destination\u2026';
                 // Reuse the order-creation marker when GeoJSON [longitude, latitude] coordinates are supplied.
                 const start=validCoordinates(selected.pickupCoordinates)?selected.pickupCoordinates:await geocode(address(selected.pickup,selected.origin));
@@ -1730,7 +1800,7 @@ document.addEventListener('click', async event => {
         window.addEventListener('hashchange',()=>requestAnimationFrame(()=>{resizeMap(true);refresh();}));
         if(window.ResizeObserver)new ResizeObserver(()=>resizeMap(true)).observe(container);
         return {update(next) {
-            const key=next?JSON.stringify([next.id,next.pickup,next.origin,next.dropoff,next.destination,next.pickupCoordinates,next.dropoffCoordinates]):'';
+            const key=next?JSON.stringify([next.id,next.pickup,next.origin,next.dropoff,next.destination,next.pickupCoordinates,next.dropoffCoordinates,(next.routeStops||[]).map(stop=>stop.kind+stop.order)]):'';
             if(key!==routeKey){version++;routeKey=key;order=next;failedKey='';clear();retry.hidden=true;container.setAttribute('aria-busy','false');}
             refresh();
         }};
@@ -1818,7 +1888,14 @@ document.addEventListener('click', async event => {
             if(metric) metric.querySelector('dd').textContent=String(s.activeOrders.filter(item=>item.order.vehicle.includes(card.querySelector('.plate').textContent.trim())).length);
         });
         $('order-tracking').hidden=!active;
-        deliveryRoute.update(active || null);
+        // WP2: se a encomenda selecionada partilha a rota com outras, o mapa mostra todas as paragens
+        const routeMates=active&&active.routeId?s.activeOrders.map(item=>item.order).filter(order=>order.routeId===active.routeId).sort((a,b)=>a.stopSequence-b.stopSequence):[];
+        deliveryRoute.update(!active?null:routeMates.length<2?active:{...active,routeStops:[
+            ...routeMates.map((order,index)=>({kind:'pickup',n:index+1,order:order.id,address:order.pickup,point:order.pickupCoordinates})),
+            ...routeMates.map((order,index)=>({kind:'dropoff',n:index+1,order:order.id,address:order.dropoff,point:order.dropoffCoordinates}))]});
+        let combine=$('combine-route-open');
+        if(!combine){combine=el('button','back-button combine-route-button','Combine orders into one route');combine.type='button';combine.id='combine-route-open';$('active-orders-list').before(combine);combine.addEventListener('click',openCombineRoute);}
+        combine.hidden=s.activeOrders.filter(item=>['assigned','in_transit'].includes(item.order.orderStatus)).length<2;
         if(vehicleDialog.open)renderVehicleChoices();
         if(acceptDialog.open)renderAcceptance();
     }
@@ -1858,7 +1935,7 @@ document.addEventListener('click', async event => {
             client:String(o.client_name||'Client'),
             origin:cityOf(o.pickup_address,'Origin'),destination:cityOf(o.dropoff_address,'Destination'),
             pickup:String(o.pickup_address||coords(o.origin_lat,o.origin_lng)),dropoff:String(o.dropoff_address||coords(o.dest_lat,o.dest_lng)),
-            originLat:o.origin_lat,originLng:o.origin_lng,destLat:o.dest_lat,destLng:o.dest_lng,
+            originLat:o.origin_lat,originLng:o.origin_lng,destLat:o.dest_lat,destLng:o.dest_lng,pickupCoordinates:[Number(o.origin_lng??o.origin_long),Number(o.origin_lat)],dropoffCoordinates:[Number(o.dest_lng??o.dest_long),Number(o.dest_lat)],
             vehicle:'Not assigned',cargo:String(o.cargo||'Parcel'),
             weight:Number(o.total_weight_kg),volume:Number(o.total_volume_m3),
             earnings:Number(o.courier_amount),price:Number(o.price),paid:o.payment_status==='approved',
@@ -1902,7 +1979,7 @@ document.addEventListener('click', async event => {
             const current=state(),active=[],history=[];
             for(const row of data.orders){
                 const phase=row.courier_phase||({delivered:'completed',cancelled:'cancelled',in_transit:'in_transit'}[row.order_status])||'initiated';
-                const order={...serverOffer(row),id:'ORD-'+row.order_id,vehicleId:String(row.vehicle_id||''),vehicle:[row.vehicle_name,row.license_plate].filter(Boolean).join(' · '),statusUpdatedAt:String(row.status_updated_at||row.created_at).replace(' ','T'),orderStatus:row.order_status,rtoReason:row.rto_reason||'',rtoFee:row.rto_fee!==null?Number(row.rto_fee):null,actualWeight:row.actual_weight_kg!==null?Number(row.actual_weight_kg):null};
+                const order={...serverOffer(row),id:'ORD-'+row.order_id,vehicleId:String(row.vehicle_id||''),vehicle:[row.vehicle_name,row.license_plate].filter(Boolean).join(' · '),statusUpdatedAt:String(row.status_updated_at||row.created_at).replace(' ','T'),orderStatus:row.order_status,rtoReason:row.rto_reason||'',rtoFee:row.rto_fee!==null?Number(row.rto_fee):null,actualWeight:row.actual_weight_kg!==null?Number(row.actual_weight_kg):null,routeId:row.route_id?Number(row.route_id):null,stopSequence:Number(row.stop_sequence||1)};
                 if(['completed','cancelled'].includes(phase))history.push({order,status:orderStatuses.get(phase),completedAt:order.statusUpdatedAt});
                 else active.push({order,phase});
             }

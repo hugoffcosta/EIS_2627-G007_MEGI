@@ -705,3 +705,13 @@
 .offer-countdown { grid-column: 1 / -1; margin-top: 14px; font-weight: 700; font-size: 13px; color: var(--mint); }
 .offer-countdown.is-urgent { color: #ffd3cc; }
 .offer-distance { grid-column: 1 / -1; margin-top: 4px; font-size: 12px; opacity: .85; }
+
+/* WP2: juntar encomendas numa rota */
+.combine-route-button { margin: 0 0 14px; }
+.combine-group { border: 1px solid var(--line, #d6e3dc); border-radius: 14px; padding: 12px 16px; margin: 14px 0; }
+.combine-group legend { font-weight: 700; padding: 0 6px; }
+.combine-option { display: flex; align-items: center; gap: 10px; padding: 6px 0; cursor: pointer; }
+.combine-summary { font-weight: 600; margin: 8px 0; }
+.combine-summary.is-over { color: #b42318; }
+.active-choice-route { display: inline-block; margin-top: 6px; padding: 3px 10px; border-radius: 999px; background: var(--mint); color: var(--petrol); font-size: 12px; font-weight: 700; }
+#delivery-map .delivery-map-marker.is-stop { font-size: 11px; letter-spacing: -.02em; }

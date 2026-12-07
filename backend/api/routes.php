@@ -1,0 +1,39 @@
+<?php
+/**
+ * API REST - WP2 (juntar encomendas numa rota). Responde sempre em JSON.
+ *
+ *   POST api/routes.php?action=merge  (estafeta) {"order_ids": [12, 15], "vehicle_id": 1}
+ *
+ * As paragens de cada rota chegam ao estafeta em api/orders.php?action=courier_mine (route_id e stop_sequence).
+ */
+
+require_once __DIR__ . '/../bll/RouteService.php';
+
+header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store');
+
+$action = $_GET['action'] ?? '';
+
+try {
+    if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'merge') {
+        $data = json_decode(file_get_contents('php://input'), true);
+        if (!is_array($data) || !is_array($data['order_ids'] ?? null)) {
+            throw new InvalidArgumentException('Select the orders to combine.');
+        }
+        echo json_encode(['ok' => true] + (new RouteService())->merge($data['order_ids'], (int) ($data['vehicle_id'] ?? 0)));
+        exit;
+    }
+    http_response_code(404);
+    echo json_encode(['ok' => false, 'error' => 'Endpoint not found.']);
+} catch (InvalidArgumentException $e) {
+    http_response_code(400);
+    echo json_encode(['ok' => false, 'error' => $e->getMessage()]);
+} catch (DomainException $e) {
+    http_response_code(409);
+    echo json_encode(['ok' => false, 'error' => $e->getMessage()]);
+} catch (Throwable $e) {
+    $code = in_array($e->getCode(), [401, 403], true) ? $e->getCode() : 500;
+    if ($code === 500) error_log('Routes API: ' . $e->getMessage());
+    http_response_code($code);
+    echo json_encode(['ok' => false, 'error' => $code === 500 ? 'Server error. Please try again.' : $e->getMessage()]);
+}

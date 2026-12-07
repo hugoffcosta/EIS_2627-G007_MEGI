@@ -226,7 +226,7 @@ class OrderDAL
     public function findMetadata(int $orderId): array
     {
         $stmt = $this->db->prepare(
-            "SELECT r.courier_id, u.name AS courier_name, rv.vehicle_id,
+            "SELECT r.courier_id, r.route_id, ro.stop_sequence, u.name AS courier_name, rv.vehicle_id,
                     CONCAT_WS(' ', v.brand, v.model) AS vehicle_name, v.license_plate
              FROM route_order ro JOIN route r ON r.route_id = ro.route_id
              JOIN courier_profile cp ON cp.courier_id = r.courier_id
@@ -320,14 +320,38 @@ class OrderDAL
         $stmt = $this->db->prepare('UPDATE orders SET order_status = ?, courier_phase = ?, status_updated_at = ? WHERE order_id = ?');
         $stmt->execute([$status, $phase, $at, $orderId]);
         $terminal = in_array($phase, ['completed', 'cancelled'], true);
+
+        // Rota atual da encomenda (WP2: a mesma rota pode ter várias encomendas)
         $stmt = $this->db->prepare(
-            'UPDATE route r JOIN route_order ro ON ro.route_id = r.route_id
-             SET r.route_status = ?, r.completed_at = ? WHERE ro.order_id = ? AND r.courier_id = ? AND r.route_status IN (\'initiated\',\'in_progress\')'
+            "SELECT r.route_id FROM route r JOIN route_order ro ON ro.route_id = r.route_id
+             WHERE ro.order_id = ? AND r.courier_id = ? AND r.route_status IN ('initiated','in_progress')
+             ORDER BY r.route_id DESC LIMIT 1"
         );
-        $stmt->execute([$terminal ? ($phase === 'completed' ? 'completed' : 'cancelled') : 'in_progress', $terminal ? $at : null, $orderId, $courierId]);
+        $stmt->execute([$orderId, $courierId]);
+        $routeId = $stmt->fetchColumn();
+
         if ($terminal) {
             $stmt = $this->db->prepare('UPDATE route_order SET execution_status = ?, delivered_at = ? WHERE order_id = ?');
             $stmt->execute([$phase === 'completed' ? 'delivered' : 'failed', $phase === 'completed' ? $at : null, $orderId]);
+        }
+
+        if ($routeId !== false) {
+            // A rota só termina quando todas as suas encomendas estiverem entregues ou falhadas
+            $stmt = $this->db->prepare(
+                "SELECT SUM(execution_status = 'pending') AS pending, SUM(execution_status = 'delivered') AS delivered
+                 FROM route_order WHERE route_id = ?"
+            );
+            $stmt->execute([$routeId]);
+            $counts = $stmt->fetch();
+            if ((int) $counts['pending'] > 0) {
+                $stmt = $this->db->prepare("UPDATE route SET route_status = 'in_progress', started_at = COALESCE(started_at, ?) WHERE route_id = ?");
+                $stmt->execute([$at, $routeId]);
+            } else {
+                $stmt = $this->db->prepare('UPDATE route SET route_status = ?, completed_at = ? WHERE route_id = ?');
+                $stmt->execute([(int) $counts['delivered'] > 0 ? 'completed' : 'cancelled', $at, $routeId]);
+                $stmt = $this->db->prepare('UPDATE route_vehicle SET end_time = ? WHERE route_id = ? AND end_time IS NULL');
+                $stmt->execute([$at, $routeId]);
+            }
         }
         $this->addEvent($orderId, $courierId, $phase, $at);
     }
