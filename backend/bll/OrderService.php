@@ -411,6 +411,9 @@ class OrderService
             if (($metadata['payment_status'] ?? '') !== 'approved') {
                 throw new DomainException('This order has not been paid.');
             }
+            // WP3: só o estafeta a quem a encomenda foi proposta, dentro dos 60 s, a pode aceitar
+            require_once __DIR__ . '/DispatchService.php';
+            (new DispatchService())->acceptOffer($orderId, $courierId);
             $vehicle = $this->orders->lockVehicle($vehicleId);
             $allowed = array_column($this->orders->findFleet($courierId), 'vehicle_id');
             if (!$vehicle || !in_array($vehicleId, array_map('intval', $allowed), true)
@@ -906,11 +909,22 @@ class OrderService
     /** Encomendas pagas, prontas para um estafeta aceitar. */
     public function listAvailableForCourier(): array
     {
-        AuthService::requireRole('courier');
+        $session = AuthService::requireRole('courier');
+
+        // WP3: avança a fila de despacho e devolve só as encomendas propostas a este estafeta
+        require_once __DIR__ . '/DispatchService.php';
+        $offers = (new DispatchService())->offersForCourier((int) $session['courier_id']);
 
         $orders = [];
         foreach ($this->orders->findPaidForCouriers() as $row) {
+            $offer = $offers[(int) $row['order_id']] ?? null;
+            if ($offer === null) {
+                continue;
+            }
             $orders[] = [
+                'offer_id'               => (int) $offer['offer_id'],
+                'seconds_left'           => (int) $offer['seconds_left'],
+                'offer_distance_km'      => $offer['distance_km'] !== null ? (float) $offer['distance_km'] : null,
                 'order_id'               => (int) $row['order_id'],
                 'client_name'            => $row['client_name'],
                 'pickup_address'         => $row['pickup_address'],

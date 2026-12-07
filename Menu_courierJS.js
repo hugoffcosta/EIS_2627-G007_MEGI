@@ -1170,6 +1170,13 @@ document.addEventListener('click', async event => {
             }
         }
         if(action==='cancelled'&&(!cancellationReasons.has(cancellation?.reason)||typeof cancellation?.note!=='string'||cancellation.note.length>1000))return false;
+        // WP3: a recusa fica registada no servidor, que passa logo a proposta ao estafeta seguinte mais próximo
+        if(action==='reject'&&order.databaseId) {
+            const response=await fetch('backend/api/dispatch.php?action=decline',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({order_id:order.databaseId})}),data=await response.json();
+            await loadAvailableOrders();
+            if(!response.ok||!data.ok){feedback.textContent=data.error||'Could not decline this proposal.';return false;}
+            return true;
+        }
         if(order.databaseId&&action!=='reject') {
             const endpoint=action==='accept'?'accept':action==='completed'?'submit_pod':'status';
             let body,options;
@@ -1738,6 +1745,7 @@ document.addEventListener('click', async event => {
             const heading=el('div','available-order-heading');
             heading.append(el('span','new-order-badge','New delivery'),serviceBadge(order));
             card.append(heading,el('h3','order-route',`${order.origin} → ${order.destination}`),details(order, true));
+            if(order.deadline){const timer=el('p','offer-countdown',offerCountdownText(order.deadline));timer.dataset.deadline=String(order.deadline);card.append(timer);if(Number.isFinite(order.offerDistance))card.append(el('p','offer-distance',`${amount(order.offerDistance,'km')} from your last drop-off`));}
             const actions=el('div','available-order-actions');
             const hasCapacity=fleetVehicles().some(vehicle=>vehicleCapacity(vehicle,order,s).eligible);
             const modeReason=orderEligibilityReason(order);
@@ -1845,7 +1853,7 @@ document.addEventListener('click', async event => {
         const delivery=new Date(String(o.expected_delivery_time||'').replace(' ','T'));
         const coords=(lat,lng)=>`${Number(lat).toFixed(5)}, ${Number(lng).toFixed(5)}`;
         return {
-            requestKey:`order-${o.order_id}`,databaseId:o.order_id,
+            requestKey:o.offer_id?`offer-${o.offer_id}`:`order-${o.order_id}`,databaseId:o.order_id,offerId:o.offer_id||null,deadline:o.seconds_left!=null?Date.now()+Number(o.seconds_left)*1000:null,offerDistance:o.offer_distance_km==null?null:Number(o.offer_distance_km),
             createdAt:String(o.created_at||'').replace(' ','T'),paidAt:String(o.paid_at||'').replace(' ','T'),
             client:String(o.client_name||'Client'),
             origin:cityOf(o.pickup_address,'Origin'),destination:cityOf(o.dropoff_address,'Destination'),
@@ -1915,7 +1923,7 @@ document.addEventListener('click', async event => {
         for(const offer of catalog()) {
             if(current.handled[offer.requestKey]||notifiedOfferKeys.has(offer.requestKey))continue;
             notifiedOfferKeys.add(offer.requestKey);
-            notify({type:'order',title:'New delivery offer',message:`${offer.origin} \u2192 ${offer.destination} | ${serviceName(offer)} | ${euros(offer.earnings)}`,target:'home'});
+            notify({type:'order',title:'New delivery offer',message:`${offer.origin} \u2192 ${offer.destination} | ${serviceName(offer)} | ${euros(offer.earnings)} | respond within 60 s`,target:'home'});
         }
     }
     window.addEventListener('cms:fleet-updated',render);
@@ -1927,6 +1935,17 @@ document.addEventListener('click', async event => {
     setInterval(maybePromptWorkMode,30000);
     loadAvailableOrders();loadCourierOrders();
     setInterval(()=>{if(!document.hidden){loadAvailableOrders();loadCourierOrders();}},5000);   // novas encomendas pagas aparecem sem recarregar a página
+    // WP3: contagem decrescente das propostas (60 s); quando chega a zero, pede a lista atualizada ao servidor
+    function offerCountdownText(deadline){const seconds=Math.max(0,Math.ceil((deadline-Date.now())/1000));return seconds>0?`Respond within ${seconds} s`:'Proposal expired';}
+    setInterval(()=>{
+        let expired=false;
+        document.querySelectorAll('.offer-countdown[data-deadline]').forEach(node=>{
+            const left=Number(node.dataset.deadline)-Date.now();
+            node.textContent=offerCountdownText(Number(node.dataset.deadline));node.classList.toggle('is-urgent',left<=15000);
+            if(left<=0){expired=true;node.closest('.available-order')?.querySelectorAll('.accept-order').forEach(button=>{button.disabled=true;});}
+        });
+        if(expired&&!document.hidden)loadAvailableOrders();
+    },1000);
     document.addEventListener('visibilitychange',()=>{if(!document.hidden){render();maybePromptWorkMode();}});
     window.addEventListener('focus',()=>{loadCourierOrders();loadAvailableOrders();render();maybePromptWorkMode();});
 })();
