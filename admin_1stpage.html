@@ -45,6 +45,9 @@
                 <a href="#pricing-settings" class="nav-item" onclick="switchTab(event, 'pricing-settings')">
                     <i class="fa-solid fa-coins"></i> Pricing Settings
                 </a>
+                <a href="#data-transfer" class="nav-item" onclick="switchTab(event, 'data-transfer')">
+                    <i class="fa-solid fa-file-csv"></i> Data Import / Export
+                </a>
                 <a href="#my-profile" class="nav-item" onclick="switchTab(event, 'my-profile')">
                     <i class="fa-solid fa-user"></i> My Profile
                 </a>
@@ -852,6 +855,29 @@
                 </div>
             </section>
 
+            <section id="data-transfer" class="tab-content" aria-labelledby="data-transfer-title">
+                <div class="section-header"><h2 id="data-transfer-title"><i class="fa-solid fa-file-csv"></i> Data Import / Export</h2><p>Export users, vehicles, orders and staff to CSV, or add new records from a CSV file.</p></div>
+                <div class="card">
+                    <h3 class="form-section-title">Export to CSV</h3>
+                    <p class="csv-hint">Downloads the current records from the database. Files use ";" as separator and open directly in Excel. Passwords are never exported.</p>
+                    <div class="csv-actions"><a class="btn-submit csv-download" href="backend/api/csv.php?action=export&amp;entity=users" download><i class="fa-solid fa-download"></i> Users</a><a class="btn-submit csv-download" href="backend/api/csv.php?action=export&amp;entity=vehicles" download><i class="fa-solid fa-download"></i> Vehicles</a><a class="btn-submit csv-download" href="backend/api/csv.php?action=export&amp;entity=orders" download><i class="fa-solid fa-download"></i> Orders</a><a class="btn-submit csv-download" href="backend/api/csv.php?action=export&amp;entity=staff" download><i class="fa-solid fa-download"></i> Staff</a></div>
+                </div>
+                <div class="card">
+                    <form id="csv-import-form">
+                        <h3 class="form-section-title">Import from CSV</h3>
+                        <div class="form-grid">
+                            <div class="form-group"><label for="csv-entity">Data type</label><select id="csv-entity" name="entity"><option value="users">Users (clients and couriers)</option><option value="vehicles">Vehicles</option><option value="orders">Orders</option><option value="staff">Staff</option></select></div>
+                            <div class="form-group"><label for="csv-file">CSV file</label><input id="csv-file" name="file" type="file" accept=".csv,text/csv" required></div>
+                        </div>
+                        <p id="csv-columns" class="csv-hint"></p>
+                        <p class="csv-hint">All rows are checked first. If any row has an error, nothing is imported and the errors are listed below.</p>
+                        <div class="form-actions"><a id="csv-template" class="btn-secondary-profile" href="backend/api/csv.php?action=template&amp;entity=users" download><i class="fa-solid fa-file-arrow-down"></i> Download template</a><button type="submit" class="btn-submit" id="csv-import-submit"><i class="fa-solid fa-upload"></i> Import</button></div>
+                        <p id="csv-feedback" class="profile-feedback" role="status" aria-live="polite"></p>
+                        <ul id="csv-errors" class="csv-errors"></ul>
+                    </form>
+                </div>
+            </section>
+
             <section id="my-profile" class="tab-content">
                 <div class="section-header">
                     <h2><i class="fa-solid fa-user"></i> My Profile</h2>
@@ -940,6 +966,6 @@
         </div>
     </footer>
 
-    <script src="admin.js?v=20261206-live-dashboard-6"></script>
+    <script src="admin.js?v=20261207-csv-1"></script>
 </body>
 </html>

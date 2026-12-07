@@ -777,3 +777,38 @@ window.addEventListener('focus',window.refreshAdminDashboard);document.addEventL
  };
  window.refreshActiveStaff();setInterval(window.refreshActiveStaff,3000);
 })();
+
+// Importação e exportação CSV (users, vehicles, orders e staff)
+(function(){
+    const form=document.getElementById('csv-import-form');if(!form)return;
+    const entity=document.getElementById('csv-entity'),file=document.getElementById('csv-file'),feedback=document.getElementById('csv-feedback');
+    const errors=document.getElementById('csv-errors'),submit=document.getElementById('csv-import-submit'),template=document.getElementById('csv-template'),hint=document.getElementById('csv-columns');
+    const hints={
+        users:'Required columns: email, name, role (client or courier). Optional: phone, nif, password, address, postal_code, client_type, company_name, company_code, iban. Couriers are created as pending until staff approval. Without a password, the account uses password123.',
+        vehicles:'Required columns: license_plate, type_name, brand, model, and a company_code or a courier_email. Optional: color, year, fuel_type, max_weight_kg, max_vol_m3, insurance_expiry_date, inspection_expiry_date, approval_status (approved or pending). Empty capacity uses the vehicle type limits.',
+        orders:'Required columns: client_email, pickup_address, dropoff_address, origin_lat, origin_long, dest_lat, dest_long, distance_km, product_description, weight_kg, volume_m3. Optional: service_type, pickup_at, category_id, quantity, notes. Orders are created awaiting payment and priced with the current pricing settings.',
+        staff:'Required columns: email, name. Optional: phone, nif, password, birth_date, department, address, iban, monthly_salary, approval_status (approved or pending). Without a password, the account uses password123.'
+    };
+    function message(text,type=''){feedback.textContent=text;feedback.className='profile-feedback'+(type?' '+type:'');}
+    function refresh(){template.href='backend/api/csv.php?action=template&entity='+entity.value;hint.textContent=hints[entity.value];}
+    entity.addEventListener('change',()=>{refresh();message('');errors.replaceChildren();});
+    refresh();
+    form.addEventListener('submit',async event=>{
+        event.preventDefault();if(!form.reportValidity())return;
+        const chosen=entity.value,body=new FormData();body.append('file',file.files[0]);
+        submit.disabled=true;message('Importing…');errors.replaceChildren();
+        try{
+            const response=await fetch('backend/api/csv.php?action=import&entity='+encodeURIComponent(chosen),{method:'POST',body}),data=await response.json();
+            if(!response.ok||!data.ok){
+                message(data.error||'Could not import the file.','error');
+                for(const text of data.errors||[]){const item=document.createElement('li');item.textContent=text;errors.append(item);}
+                return;
+            }
+            message(data.imported+' row(s) imported successfully.','success');file.value='';
+            if(chosen==='staff')window.refreshActiveStaff?.();
+            window.refreshAdminDashboard?.();
+        }catch{message('Could not reach the server. Check that Apache and MySQL are running in XAMPP.','error');}
+        finally{submit.disabled=false;}
+    });
+    if(location.hash==='#data-transfer')switchTab(null,'data-transfer');
+})();
