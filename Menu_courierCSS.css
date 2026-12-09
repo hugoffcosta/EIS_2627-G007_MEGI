@@ -715,3 +715,6 @@
 .combine-summary.is-over { color: #b42318; }
 .active-choice-route { display: inline-block; margin-top: 6px; padding: 3px 10px; border-radius: 999px; background: var(--mint); color: var(--petrol); font-size: 12px; font-weight: 700; }
 #delivery-map .delivery-map-marker.is-stop { font-size: 11px; letter-spacing: -.02em; }
+
+/* WP3: encomenda aberta a todos depois dos 5 minutos de prioridade */
+.offer-open { grid-column: 1 / -1; margin-top: 14px; font-weight: 700; font-size: 13px; color: var(--mint); opacity: .9; }

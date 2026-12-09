@@ -415,9 +415,9 @@ class OrderService
             if (($metadata['payment_status'] ?? '') !== 'approved') {
                 throw new DomainException('This order has not been paid.');
             }
-            // WP3: só o estafeta a quem a encomenda foi proposta, dentro dos 60 s, a pode aceitar
+            // WP3: nos primeiros 5 minutos só o estafeta mais próximo (com a proposta) a pode aceitar; depois, qualquer um
             require_once __DIR__ . '/DispatchService.php';
-            (new DispatchService())->acceptOffer($orderId, $courierId);
+            (new DispatchService())->acceptOffer($orderId, $courierId, $order['service_type']);
             $vehicle = $this->orders->lockVehicle($vehicleId);
             $allowed = array_column($this->orders->findFleet($courierId), 'vehicle_id');
             if (!$vehicle || !in_array($vehicleId, array_map('intval', $allowed), true)
@@ -921,7 +921,7 @@ class OrderService
     {
         $session = AuthService::requireRole('courier');
 
-        // WP3: avança a fila de despacho e devolve só as encomendas propostas a este estafeta
+        // WP3: avança a fila e devolve as propostas prioritárias deste estafeta e as encomendas abertas a todos
         require_once __DIR__ . '/DispatchService.php';
         $offers = (new DispatchService())->offersForCourier((int) $session['courier_id']);
 
@@ -932,9 +932,10 @@ class OrderService
                 continue;
             }
             $orders[] = [
-                'offer_id'               => (int) $offer['offer_id'],
-                'seconds_left'           => (int) $offer['seconds_left'],
+                'offer_id'               => $offer['offer_id'],
+                'seconds_left'           => $offer['seconds_left'],
                 'offer_distance_km'      => $offer['distance_km'] !== null ? (float) $offer['distance_km'] : null,
+                'open_to_all'            => $offer['open_to_all'],
                 'order_id'               => (int) $row['order_id'],
                 'client_name'            => $row['client_name'],
                 'pickup_address'         => $row['pickup_address'],
