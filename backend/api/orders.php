@@ -100,6 +100,9 @@ try {
     if ($method === 'GET' && $action === 'fleet') {
         respond(200, ['ok' => true, 'vehicles' => $service->fleet()]);
     }
+    if ($method === 'GET' && $action === 'courier_stats') {
+        respond(200, ['ok' => true] + $service->courierStatistics());
+    }
     if ($method === 'GET' && $action === 'courier_mine') {
         respond(200, ['ok' => true, 'orders' => $service->courierOrders(), 'status_options' => $service->statusOptions()]);
     }

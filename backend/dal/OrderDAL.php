@@ -51,7 +51,7 @@ class OrderDAL
             "SELECT o.order_id, o.service_type, o.price, pod.submitted_at,
                     DATE_FORMAT(pod.submitted_at,'%Y-%m') AS period,
                     r.courier_id, u.name AS courier_name, c.company_name,
-                    p.courier_amount, p.comission_amount, p.payment_id
+                    o.platform_commission_percent, p.courier_amount, p.comission_amount, p.payment_id
              FROM orders o JOIN proof_of_delivery pod ON pod.order_id=o.order_id
              JOIN route r ON r.route_id=(SELECT MAX(ro.route_id) FROM route_order ro
                  JOIN route done ON done.route_id=ro.route_id WHERE ro.order_id=o.order_id AND done.route_status='completed')
@@ -71,6 +71,28 @@ class OrderDAL
         $sql .= ' ORDER BY pod.submitted_at DESC,o.order_id DESC' . ($lock ? ' FOR UPDATE' : '');
         $stmt = $this->db->prepare($sql);
         $stmt->execute($params);
+        return $stmt->fetchAll();
+    }
+
+    /** Entregas concluídas do estafeta, para as estatísticas da sua área. */
+    public function findCourierDeliveries(int $courierId): array
+    {
+        $stmt = $this->db->prepare(
+            "SELECT o.order_id, o.distance_km, o.price, o.platform_commission_percent,
+                    COALESCE(pod.submitted_at, o.status_updated_at, o.created_at) AS delivered_at,
+                    pay.courier_amount, v.vehicle_id, CONCAT_WS(' ', v.brand, v.model) AS vehicle_name,
+                    v.license_plate, rev.score
+             FROM orders o
+             JOIN route r ON r.route_id = (SELECT MAX(ro.route_id) FROM route_order ro WHERE ro.order_id = o.order_id)
+             LEFT JOIN proof_of_delivery pod ON pod.order_id = o.order_id
+             LEFT JOIN payment pay ON pay.payment_id = (SELECT MIN(p.payment_id) FROM payment p
+                 WHERE p.order_id = o.order_id AND p.payment_type = 'order' AND p.payment_status = 'approved')
+             LEFT JOIN vehicle v ON v.vehicle_id = (SELECT MIN(rv.vehicle_id) FROM route_vehicle rv WHERE rv.route_id = r.route_id)
+             LEFT JOIN review rev ON rev.order_id = o.order_id
+             WHERE r.courier_id = ? AND o.order_status = 'delivered'
+             ORDER BY delivered_at, o.order_id"
+        );
+        $stmt->execute([$courierId]);
         return $stmt->fetchAll();
     }
 

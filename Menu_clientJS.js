@@ -163,7 +163,10 @@ fetch('backend/api/auth.php?action=me')
   }
   async function loadStoredNotifications(){
     if(notificationsBusy||document.hidden)return;notificationsBusy=true;
-    try{const response=await fetch('backend/api/orders.php?action=client_notifications',{cache:'no-store'}),data=await response.json();if(!response.ok||!data.ok)throw Error(data.error||'Could not load notifications.');applyStoredNotifications(data.notifications);}
+    try{const response=await fetch('backend/api/orders.php?action=client_notifications',{cache:'no-store'});
+      // The client session ended (logout, expiry or another login in this browser): go back to the login page.
+      if(response.status===401||response.status===403){window.location.replace('Login Client_HTML.html');return;}
+      const data=await response.json();if(!response.ok||!data.ok)throw Error(data.error||'Could not load notifications.');applyStoredNotifications(data.notifications);}
     catch(error){console.error(error);}finally{notificationsBusy=false;}
   }
   async function updateStoredNotifications(operation,ids){

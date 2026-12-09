@@ -160,6 +160,31 @@ class OrderService
         return $rows;
     }
 
+    /** Estatísticas do estafeta a partir das entregas concluídas na base de dados. */
+    public function courierStatistics(): array
+    {
+        $session = AuthService::requireRole('courier');
+        $deliveries = [];
+        foreach ($this->orders->findCourierDeliveries((int) $session['courier_id']) as $row) {
+            $price = (float) $row['price'];
+            $percent = (float) ($row['platform_commission_percent'] ?? 20);
+            // O estafeta recebe a parte gravada quando o pagamento foi aprovado.
+            $earnings = $row['courier_amount'] !== null
+                ? (float) $row['courier_amount']
+                : round($price * (100 - $percent) / 100, 2);
+            $deliveries[] = [
+                'order_id' => (int) $row['order_id'],
+                'delivered_at' => str_replace(' ', 'T', (string) $row['delivered_at']),
+                'distance_km' => $row['distance_km'] === null ? 0.0 : (float) $row['distance_km'],
+                'earnings' => $earnings,
+                'vehicle_id' => $row['vehicle_id'] === null ? null : (int) $row['vehicle_id'],
+                'vehicle' => trim(implode(' · ', array_filter([$row['vehicle_name'], $row['license_plate']]))),
+                'rating' => $row['score'] === null ? null : (int) $row['score'],
+            ];
+        }
+        return ['deliveries' => $deliveries];
+    }
+
     public function staffClientPayments(): array
     {
         AuthService::requireRole('staff');
@@ -185,17 +210,23 @@ class OrderService
             if (!isset($groups[$key])) $groups[$key] = ['key' => $key, 'period' => $order['period'],
                 'courier_id' => (int) $order['courier_id'], 'courier_name' => $order['courier_name'],
                 'company_name' => $order['company_name'], 'gross_cents' => 0, 'fee_cents' => 0, 'net_cents' => 0,
-                'commission_percent' => 20, 'orders' => [], 'status' => 'Pending'];
+                'commission_percent' => null, 'orders' => [], 'status' => 'Pending'];
             $gross = $order['courier_amount'] !== null && $order['comission_amount'] !== null
                 ? (int) round((float) $order['courier_amount'] * 100) + (int) round((float) $order['comission_amount'] * 100)
                 : (int) round((float) $order['price'] * 100);
-            // Monthly payout rule: fee is 20% of each completed, evidenced delivery.
-            $fee = (int) round($gross * 20 / 100);
+            // The platform fee is the split saved when the payment was approved; older rows
+            // without a split use the commission percentage stored on the order itself.
+            $percent = (float) ($order['platform_commission_percent'] ?? 20);
+            $fee = $order['comission_amount'] !== null
+                ? (int) round((float) $order['comission_amount'] * 100)
+                : (int) round($gross * $percent / 100);
+            $groups[$key]['commission_percent'] = $groups[$key]['commission_percent'] === null || $groups[$key]['commission_percent'] === $percent
+                ? $percent : 'mixed';
             $groups[$key]['gross_cents'] += $gross;
             $groups[$key]['fee_cents'] += $fee;
             $groups[$key]['net_cents'] += $gross - $fee;
             $groups[$key]['orders'][] = ['order_id' => (int) $order['order_id'], 'submitted_at' => $order['submitted_at'],
-                'service_type' => $order['service_type'], 'gross_cents' => $gross, 'fee_cents' => $fee, 'net_cents' => $gross - $fee];
+                'service_type' => $order['service_type'], 'gross_cents' => $gross, 'fee_cents' => $fee, 'net_cents' => $gross - $fee, 'commission_percent' => $percent];
         }
         $ledgers = [];
         foreach ($groups as $group) {

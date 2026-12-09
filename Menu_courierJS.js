@@ -1265,13 +1265,6 @@ document.addEventListener('click', async event => {
         };
         return commit();
     }
-    const recentSamples = [
-        ['ORD-2026-0417','Pedro Costa','Porto','Matosinhos',12.3,24,'2026-10-21'],
-        ['ORD-2026-0416','Ana Ferreira','Maia','Porto',8.1,16.5,'2026-10-20'],
-        ['ORD-2026-0415','Carlos Mendes','Vila Nova de Gaia','Porto',14.7,27.3,'2026-10-19'],
-        ['ORD-2026-0414','Sofia Almeida','Porto','Gondomar',11.2,21,'2026-10-18'],
-        ['ORD-2026-0413','Miguel Rocha','Matosinhos','Porto',9.5,18.2,'2026-10-17']
-    ].map(([id,client,origin,destination,distance,earnings,date])=>({status:'Completed',order:{id,client,origin,destination,distance,earnings,date,pickup:origin,dropoff:destination,vehicle:'Demo vehicle',cargo:'Parcels',serviceType:'standard',pickupAt:new Date(`${date}T10:00:00`).toISOString(),expectedDeliveryAt:new Date(`${date}T12:00:00`).toISOString()}}));
     const euros = value => Number.isFinite(value) ? `€ ${new Intl.NumberFormat('pt-PT',{minimumFractionDigits:2,maximumFractionDigits:2}).format(value)}` : '—';
     const historyDate = item => new Date(item.cancelledAt || item.completedAt || `${item.order.date}T12:00:00`);
     function showOrderDetails(order,status) {
@@ -1300,7 +1293,7 @@ document.addEventListener('click', async event => {
         }
     }
     function renderHistory() {
-        const s=state(),unique=new Map(recentSamples.map(item=>[item.order.id,item]));
+        const s=state(),unique=new Map();
         for(const item of s.history) if(valid(item.order)) unique.set(item.order.id,item);
         const period=$('orders-period').value;
         const normalize=text=>text.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
@@ -2087,7 +2080,7 @@ document.addEventListener('click', async event => {
     navigate();
 })();
 
-// Statistics use explicit sample data, independently of the operational demo orders.
+// Statistics come from the courier's completed deliveries in the database.
 (() => {
     'use strict';
     const root=document.querySelector('[data-courier-view="statistics"]');
@@ -2098,8 +2091,7 @@ document.addEventListener('click', async event => {
         '3M':{days:90,scale:3,points:13},'6M':{days:180,scale:6,points:6},
         '1Y':{days:365,scale:12.2,points:12},'ALL':{days:540,scale:18,points:18}
     };
-    const sample={trips:248,earnings:3842,distance:7420,vehicleTrips:126,ratings:186};
-    const shape=[7,9,8,10,8,6,9,12,11,10,12,10,8,13,14,11,10,9,12,10,11,15,12,11,13,12,16,13,14,17];
+    let deliveries=[],loading=false;
     const number=new Intl.NumberFormat('en-GB',{maximumFractionDigits:0});
     const money=new Intl.NumberFormat('en-GB',{style:'currency',currency:'EUR',maximumFractionDigits:0});
     let period='30D';
@@ -2110,30 +2102,56 @@ document.addEventListener('click', async event => {
         if(text!==undefined)node.textContent=text;
         return node;
     };
-    function values() {
-        const scale=periods[period].scale;
-        return Object.fromEntries(Object.entries(sample).map(([name,value])=>[name,Math.round(value*scale)]));
+    const dayMs=86400000;
+    // Period window: fixed lengths, and ALL starts at the first delivery (at least 30 days).
+    function windowFor() {
+        const end=new Date();end.setHours(23,59,59,999);
+        let config=periods[period];
+        if(period==='ALL') {
+            const first=deliveries.length?new Date(deliveries[0].delivered_at):end;
+            const days=Math.max(30,Math.ceil((end-first)/dayMs)+1);
+            config={days,points:days<=31?days:days<=120?Math.ceil(days/7):Math.max(2,Math.ceil(days/30))};
+        }
+        const start=new Date(end.getTime()-config.days*dayMs+1);
+        return {config,start,end};
     }
-    function sampleSeries(total,count) {
-        const weights=Array.from({length:count},(_,i)=>shape[Math.floor(i*shape.length/count)]);
-        const sum=weights.reduce((a,b)=>a+b,0),raw=weights.map(weight=>total*weight/sum);
-        const result=raw.map(Math.floor),remaining=total-result.reduce((a,b)=>a+b,0);
-        const ranked=raw.map((value,index)=>({index,remainder:value-result[index]})).sort((a,b)=>b.remainder-a.remainder);
-        for(let i=0;i<remaining;i++)result[ranked[i].index]++;
-        return result;
+    function values() {
+        const {start,end}=windowFor();
+        const rows=deliveries.filter(item=>{const at=new Date(item.delivered_at);return at>=start&&at<=end;});
+        const vehicles=new Map();
+        for(const item of rows) if(item.vehicle_id!==null) {
+            const entry=vehicles.get(item.vehicle_id)||{name:item.vehicle||'Vehicle',trips:0};
+            entry.trips++;vehicles.set(item.vehicle_id,entry);
+        }
+        const top=[...vehicles.values()].sort((a,b)=>b.trips-a.trips)[0]||null;
+        const rated=rows.filter(item=>item.rating!==null);
+        return {
+            rows,trips:rows.length,
+            earnings:Math.round(rows.reduce((sum,item)=>sum+item.earnings,0)*100)/100,
+            distance:rows.reduce((sum,item)=>sum+item.distance_km,0),
+            vehicle:top,ratings:rated.length,
+            rating:rated.length?rated.reduce((sum,item)=>sum+item.rating,0)/rated.length:null
+        };
+    }
+    // Earnings per bucket (day, week or month, depending on the period).
+    function earningsSeries(rows,start,config) {
+        const series=Array(config.points).fill(0),size=config.days*dayMs/config.points;
+        for(const item of rows) {
+            const index=Math.min(config.points-1,Math.floor((new Date(item.delivered_at)-start)/size));
+            if(index>=0)series[index]+=item.earnings;
+        }
+        return series.map(value=>Math.round(value*100)/100);
     }
     function renderChart() {
-        const config=periods[period],totals=values(),series=sampleSeries(totals.earnings,config.points);
+        const {config,start}=windowFor(),totals=values(),series=earningsSeries(totals.rows,start,config);
         const width=Math.max(240,Math.round(host.getBoundingClientRect().width||900));
         const height=width<500?260:320,left=58,right=16,top=18,bottom=height-40;
         const maximum=Math.max(...series),power=10**Math.floor(Math.log10(Math.max(1,maximum/4)));
         const step=[1,2,5,10].find(value=>value*power>=maximum/4)*power,ceiling=step*4;
         const label=value=>money.format(value);
         const svg=svgNode('svg',{viewBox:`0 0 ${width} ${height}`,role:'img','aria-labelledby':'statistics-svg-title statistics-svg-description'});
-        const end=new Date();end.setHours(12,0,0,0);
-        const start=new Date(end);start.setDate(end.getDate()-config.days+1);
         const dateLabel=date=>new Intl.DateTimeFormat('en-GB',config.days>180?{month:'short',year:'2-digit'}:{day:'numeric',month:'short'}).format(date);
-        svg.append(svgNode('title',{id:'statistics-svg-title'},'Earnings over time'),svgNode('desc',{id:'statistics-svg-description'},`Sample earnings across ${config.days} days. Total ${money.format(totals.earnings)}. Use the arrow keys to explore earnings for each point.`));
+        svg.append(svgNode('title',{id:'statistics-svg-title'},'Earnings over time'),svgNode('desc',{id:'statistics-svg-description'},`Earnings across ${config.days} days. Total ${money.format(totals.earnings)}. Use the arrow keys to explore earnings for each point.`));
         for(let tick=0;tick<=4;tick++) {
             const y=bottom-(bottom-top)*tick/4;
             svg.append(svgNode('line',{x1:left,y1:y,x2:width-right,y2:y,class:'statistics-grid-line'}),svgNode('text',{x:left-12,y:y+4,'text-anchor':'end'},label(tick*step)));
@@ -2183,18 +2201,34 @@ document.addEventListener('click', async event => {
         host.replaceChildren(svg);
     }
     function renderStatistics() {
-        const total=values();
-        set('statistics-trips',number.format(total.trips));set('statistics-earnings',money.format(total.earnings));set('statistics-distance',number.format(total.distance));
-        set('statistics-earnings-per-km',new Intl.NumberFormat('en-GB',{style:'currency',currency:'EUR',minimumFractionDigits:2,maximumFractionDigits:2}).format(total.earnings/total.distance));
-        set('statistics-vehicle-trips',number.format(total.vehicleTrips));set('statistics-rating-count',number.format(total.ratings));
+        const total=values(),precise=new Intl.NumberFormat('en-GB',{style:'currency',currency:'EUR',minimumFractionDigits:2,maximumFractionDigits:2});
+        set('statistics-trips',number.format(total.trips));set('statistics-earnings',precise.format(total.earnings));set('statistics-distance',number.format(total.distance));
+        set('statistics-earnings-per-km',total.distance>0?precise.format(total.earnings/total.distance):'—');
+        set('statistics-vehicle-name',total.vehicle?total.vehicle.name:'No deliveries yet');set('statistics-vehicle-trips',number.format(total.vehicle?total.vehicle.trips:0));
+        set('statistics-rating-value',total.rating===null?'—':total.rating.toFixed(1));set('statistics-rating-count',number.format(total.ratings));
+        document.getElementById('statistics-stars-fill').style.clipPath=`inset(0 ${total.rating===null?100:100-total.rating/5*100}% 0 0)`;
         periodButtons.forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.statisticsPeriod===period)));
         renderChart();
     }
+    async function loadStatistics() {
+        if(loading)return;loading=true;
+        try {
+            const response=await fetch('backend/api/orders.php?action=courier_stats',{cache:'no-store'}),data=await response.json();
+            if(!response.ok||!data.ok)throw Error(data.error||'Could not load your statistics.');
+            deliveries=Array.isArray(data.deliveries)?data.deliveries:[];
+        } catch(error) {
+            console.error(error);
+        } finally {
+            loading=false;renderStatistics();
+        }
+    }
     periodButtons.forEach(button=>button.addEventListener('click',()=>{period=button.dataset.statisticsPeriod;renderStatistics();}));
+    window.addEventListener('hashchange',()=>{if(location.hash.includes('statistics'))loadStatistics();});
     if(window.ResizeObserver)new ResizeObserver(()=>{if(!root.hidden)renderChart();}).observe(host);
     window.addEventListener('hashchange',()=>requestAnimationFrame(()=>{if(!root.hidden)renderChart();}));
     window.addEventListener('resize',()=>{if(!root.hidden)renderChart();});
     renderStatistics();
+    loadStatistics();
 })();
 
 // Match the registration form's inline validation on the profile and accident forms.
