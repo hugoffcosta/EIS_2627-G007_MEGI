@@ -1947,7 +1947,7 @@ document.addEventListener('click', async event => {
             originLat:o.origin_lat,originLng:o.origin_lng,destLat:o.dest_lat,destLng:o.dest_lng,pickupCoordinates:[Number(o.origin_lng??o.origin_long),Number(o.origin_lat)],dropoffCoordinates:[Number(o.dest_lng??o.dest_long),Number(o.dest_lat)],
             vehicle:'Not assigned',cargo:String(o.cargo||'Parcel'),
             weight:Number(o.total_weight_kg),volume:Number(o.total_volume_m3),
-            earnings:Number(o.courier_amount),price:Number(o.price),paid:o.payment_status==='approved',
+            earnings:Number(o.courier_amount)+Number(o.rto_courier_amount||0),price:Number(o.price),paid:o.payment_status==='approved',
             serviceType:express?'express':'standard',
             pickupAt:!pickup||Number.isNaN(pickup.getTime())?'':pickup.toISOString(),
             expectedDeliveryAt:Number.isNaN(delivery.getTime())?'':delivery.toISOString(),

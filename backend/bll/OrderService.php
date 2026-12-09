@@ -172,6 +172,7 @@ class OrderService
             $earnings = $row['courier_amount'] !== null
                 ? (float) $row['courier_amount']
                 : round($price * (100 - $percent) / 100, 2);
+            $earnings = round($earnings + (float) ($row['rto_courier_amount'] ?? 0), 2);
             $deliveries[] = [
                 'order_id' => (int) $row['order_id'],
                 'delivered_at' => str_replace(' ', 'T', (string) $row['delivered_at']),
@@ -194,7 +195,7 @@ class OrderService
             $hasSplit = $payment['courier_amount'] !== null && $payment['comission_amount'] !== null;
             $payment['amount'] = $hasSplit
                 ? (round((float) $payment['courier_amount'] * 100) + round((float) $payment['comission_amount'] * 100)) / 100
-                : (float) $payment['order_price'];
+                : (float) ($payment['payment_type'] === 'rto' ? $payment['rto_fee'] : $payment['order_price']);
             $payment['courier_amount'] = $payment['courier_amount'] === null ? null : (float) $payment['courier_amount'];
             $payment['comission_amount'] = $payment['comission_amount'] === null ? null : (float) $payment['comission_amount'];
         }
@@ -222,11 +223,16 @@ class OrderService
                 : (int) round($gross * $percent / 100);
             $groups[$key]['commission_percent'] = $groups[$key]['commission_percent'] === null || $groups[$key]['commission_percent'] === $percent
                 ? $percent : 'mixed';
+            // WP4: an approved RTO fee is paid with the order, split the same way.
+            $rtoGross = (int) round((float) ($order['rto_courier_amount'] ?? 0) * 100) + (int) round((float) ($order['rto_comission_amount'] ?? 0) * 100);
+            $rtoFee = (int) round((float) ($order['rto_comission_amount'] ?? 0) * 100);
+            $gross += $rtoGross;
+            $fee += $rtoFee;
             $groups[$key]['gross_cents'] += $gross;
             $groups[$key]['fee_cents'] += $fee;
             $groups[$key]['net_cents'] += $gross - $fee;
             $groups[$key]['orders'][] = ['order_id' => (int) $order['order_id'], 'submitted_at' => $order['submitted_at'],
-                'service_type' => $order['service_type'], 'gross_cents' => $gross, 'fee_cents' => $fee, 'net_cents' => $gross - $fee, 'commission_percent' => $percent];
+                'service_type' => $order['service_type'], 'gross_cents' => $gross, 'fee_cents' => $fee, 'net_cents' => $gross - $fee, 'commission_percent' => $percent, 'rto_cents' => $rtoGross];
         }
         $ledgers = [];
         foreach ($groups as $group) {

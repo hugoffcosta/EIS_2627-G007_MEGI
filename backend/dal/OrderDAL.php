@@ -35,12 +35,12 @@ class OrderDAL
         return $this->db->query(
             "SELECT p.payment_id, p.order_id, p.payment_method, p.payment_status,
                     p.transaction_reference, p.transaction_details, p.paid_at,
-                    p.courier_amount, p.comission_amount, o.price AS order_price,
-                    o.service_type, o.client_id, u.name AS client_name,
+                    p.courier_amount, p.comission_amount, p.payment_type, o.price AS order_price,
+                    o.rto_fee, o.rto_reason, o.service_type, o.client_id, u.name AS client_name,
                     cp.company_name AS client_company
              FROM payment p JOIN orders o ON o.order_id=p.order_id
              JOIN client_profile cp ON cp.client_id=o.client_id JOIN user u ON u.user_id=cp.user_id
-             WHERE p.payment_type='order' AND p.payment_status='approved'
+             WHERE p.payment_type IN ('order','rto') AND p.payment_status='approved'
              ORDER BY p.paid_at DESC,p.payment_id DESC"
         )->fetchAll();
     }
@@ -51,7 +51,8 @@ class OrderDAL
             "SELECT o.order_id, o.service_type, o.price, pod.submitted_at,
                     DATE_FORMAT(pod.submitted_at,'%Y-%m') AS period,
                     r.courier_id, u.name AS courier_name, c.company_name,
-                    o.platform_commission_percent, p.courier_amount, p.comission_amount, p.payment_id
+                    o.platform_commission_percent, p.courier_amount, p.comission_amount, p.payment_id,
+                    rto.rto_courier_amount, rto.rto_comission_amount
              FROM orders o JOIN proof_of_delivery pod ON pod.order_id=o.order_id
              JOIN route r ON r.route_id=(SELECT MAX(ro.route_id) FROM route_order ro
                  JOIN route done ON done.route_id=ro.route_id WHERE ro.order_id=o.order_id AND done.route_status='completed')
@@ -59,6 +60,8 @@ class OrderDAL
              LEFT JOIN company c ON c.company_id=cp.company_id
              JOIN payment p ON p.payment_id=(SELECT MIN(approved.payment_id) FROM payment approved
                  WHERE approved.order_id=o.order_id AND approved.payment_type='order' AND approved.payment_status='approved')
+             LEFT JOIN (SELECT order_id, SUM(courier_amount) AS rto_courier_amount, SUM(comission_amount) AS rto_comission_amount
+                        FROM payment WHERE payment_type='rto' AND payment_status='approved' GROUP BY order_id) rto ON rto.order_id=o.order_id
              LEFT JOIN courier_payout_order settled ON settled.order_id=o.order_id
              WHERE o.order_status='delivered' AND pod.submitted_at IS NOT NULL
                AND settled.order_id IS NULL
@@ -80,7 +83,9 @@ class OrderDAL
         $stmt = $this->db->prepare(
             "SELECT o.order_id, o.distance_km, o.price, o.platform_commission_percent,
                     COALESCE(pod.submitted_at, o.status_updated_at, o.created_at) AS delivered_at,
-                    pay.courier_amount, v.vehicle_id, CONCAT_WS(' ', v.brand, v.model) AS vehicle_name,
+                    pay.courier_amount, (SELECT SUM(rp.courier_amount) FROM payment rp WHERE rp.order_id = o.order_id
+                        AND rp.payment_type = 'rto' AND rp.payment_status = 'approved') AS rto_courier_amount,
+                    v.vehicle_id, CONCAT_WS(' ', v.brand, v.model) AS vehicle_name,
                     v.license_plate, rev.score
              FROM orders o
              JOIN route r ON r.route_id = (SELECT MAX(ro.route_id) FROM route_order ro WHERE ro.order_id = o.order_id)
@@ -264,7 +269,13 @@ class OrderDAL
              ORDER BY (payment_status = 'approved') DESC, payment_id DESC LIMIT 1"
         );
         $stmt->execute([$orderId]);
-        return $metadata + ($stmt->fetch() ?: []);
+        $metadata += ($stmt->fetch() ?: []);
+        $stmt = $this->db->prepare(
+            "SELECT SUM(courier_amount) FROM payment WHERE order_id = ? AND payment_type = 'rto' AND payment_status = 'approved'"
+        );
+        $stmt->execute([$orderId]);
+        $metadata['rto_courier_amount'] = $stmt->fetchColumn();
+        return $metadata;
     }
 
     public function findEvents(int $orderId): array
