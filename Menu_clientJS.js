@@ -251,28 +251,48 @@ fetch('backend/api/auth.php?action=me')
     {input:$('pickup-address'),list:$('pickup-address-suggestions'),status:$('pickup-address-status'),latitude:$('origin-lat'),longitude:$('origin-lng'),timer:null,controller:null,version:0,results:[],selected:null},
     {input:$('dropoff-address'),list:$('dropoff-address-suggestions'),status:$('dropoff-address-status'),latitude:$('dest-lat'),longitude:$('dest-lng'),timer:null,controller:null,version:0,results:[],selected:null}
   ];
+  function closeAddressSuggestions(picker){picker.list.hidden=true;picker.input.setAttribute('aria-expanded','false');picker.input.removeAttribute('aria-activedescendant');picker.active=-1;}
+  function showAddressSuggestions(picker){if(!picker.results.length||picker.selected)return;picker.list.hidden=false;picker.input.setAttribute('aria-expanded','true');}
+  function activateAddressSuggestion(picker,index){picker.active=index;Array.from(picker.list.children).forEach((option,i)=>option.setAttribute('aria-selected',String(i===index)));if(index>=0){const option=picker.list.children[index];picker.input.setAttribute('aria-activedescendant',option.id);option.scrollIntoView({block:'nearest'});}}
   function stopAddressLookup(picker){clearTimeout(picker.timer);picker.controller?.abort();picker.controller=null;picker.version++;}
-  function applyAddressSelection(picker,place){stopAddressLookup(picker);picker.selected=place;picker.results=[];picker.list.replaceChildren();picker.input.value=place.label;picker.latitude.value=place.latitude.toFixed(6);picker.longitude.value=place.longitude.toFixed(6);picker.status.textContent=`Coordinates filled: ${picker.latitude.value}, ${picker.longitude.value}.`;refreshMap();updateOrderPrice();}
-  function selectAddressSuggestion(picker){if(picker.selected?.label===picker.input.value)return true;const place=picker.results.find(result=>result.label===picker.input.value);if(!place)return false;applyAddressSelection(picker,place);return true;}
+  function applyAddressSelection(picker,place){stopAddressLookup(picker);picker.selected=place;picker.results=[];picker.list.replaceChildren();closeAddressSuggestions(picker);picker.input.value=place.label;picker.latitude.value=place.latitude.toFixed(6);picker.longitude.value=place.longitude.toFixed(6);picker.status.textContent=`Coordinates filled: ${picker.latitude.value}, ${picker.longitude.value}. Confirm the exact point on the map.`;refreshMap();updateOrderPrice();}
+  function renderAddressSuggestions(picker){
+    picker.list.replaceChildren(...picker.results.map((place,index)=>{
+      const option=node('button');option.type='button';option.tabIndex=-1;option.id=`${picker.input.id}-option-${index}`;option.setAttribute('role','option');option.setAttribute('aria-selected','false');
+      option.append(node('span','',place.label),node('small','',`${place.latitude.toFixed(6)}, ${place.longitude.toFixed(6)}${place.match_type?' / '+place.match_type:''}`));
+      option.addEventListener('pointerdown',event=>event.preventDefault());
+      option.addEventListener('click',()=>applyAddressSelection(picker,place));return option;
+    }));
+    picker.active=-1;if(document.activeElement===picker.input)showAddressSuggestions(picker);
+  }
   async function searchAddress(picker,query,version){
-    const controller=new AbortController();picker.controller=controller;const timeout=setTimeout(()=>controller.abort(),12000);
+    const controller=new AbortController();picker.controller=controller;const timeout=setTimeout(()=>controller.abort(),10000);
     try{
       const key=query.toLocaleLowerCase('pt-PT');let places=addressLookupCache.get(key);
-      if(!places){const params=new URLSearchParams({q:`${query}, Portugal`,limit:'10',lang:'en'}),response=await fetch(`https://photon.komoot.io/api/?${params}`,{signal:controller.signal});if(!response.ok)throw new Error('Address lookup service unavailable');const data=await response.json(),seen=new Set();places=(data.features||[]).filter(item=>item.properties?.countrycode?.toUpperCase()==='PT'&&item.geometry?.type==='Point'&&item.geometry.coordinates?.length===2&&item.geometry.coordinates.every(Number.isFinite)).map(item=>{const p=item.properties,[longitude,latitude]=item.geometry.coordinates,label=[...new Set([p.name,[p.street,p.housenumber].filter(Boolean).join(' '),p.postcode,p.city||p.town||p.village,p.state].filter(Boolean))].join(', ');return {label,latitude,longitude};}).filter(place=>{const placeKey=place.label+place.latitude+place.longitude;if(!place.label||seen.has(placeKey))return false;seen.add(placeKey);return true;}).slice(0,5);addressLookupCache.set(key,places);}
-      if(version!==picker.version)return;picker.results=places;picker.list.replaceChildren(...places.map(place=>{const option=node('option');option.value=place.label;return option;}));picker.status.textContent=places.length?'Select an address suggestion to fill the coordinates.':'No Portuguese addresses found. Try a more complete address or enter GPS coordinates manually.';
-    }catch(error){if(version!==picker.version)return;picker.status.textContent='Address lookup failed. Check your connection or enter GPS coordinates manually.';}
+      if(!places){const params=new URLSearchParams({q:query}),response=await fetch(`backend/api/addresses.php?${params}`,{signal:controller.signal,cache:'no-store'});const data=await response.json();if(!response.ok||!data.ok||!Array.isArray(data.places))throw new Error(data.error||'Address lookup service unavailable');places=data.places.filter(place=>typeof place.label==='string'&&Number.isFinite(place.latitude)&&Number.isFinite(place.longitude)&&Math.abs(place.latitude)<=90&&Math.abs(place.longitude)<=180);if(places.length)addressLookupCache.set(key,places);if(addressLookupCache.size>100)addressLookupCache.delete(addressLookupCache.keys().next().value);}
+      if(version!==picker.version)return;picker.results=places;renderAddressSuggestions(picker);picker.status.textContent=places.length?`${places.length} suggestions. Click an address or use the arrow keys and Enter. Add a street, door number and city to refine the search.`:'No Portuguese addresses found. Try a more complete address or select a point on the map.';
+    }catch(error){if(version!==picker.version)return;picker.results=[];picker.list.replaceChildren();closeAddressSuggestions(picker);picker.status.textContent='Address services are temporarily unavailable. Edit the address to retry, select a point on the map or enter GPS coordinates manually.';}
     finally{clearTimeout(timeout);if(picker.controller===controller)picker.controller=null;}
   }
   function handleAddressInput(picker){
-    if(selectAddressSuggestion(picker))return;
-    stopAddressLookup(picker);picker.selected=null;picker.results=[];picker.list.replaceChildren();picker.latitude.value='';picker.longitude.value='';refreshMap();updateOrderPrice();
+    stopAddressLookup(picker);picker.selected=null;picker.results=[];picker.list.replaceChildren();closeAddressSuggestions(picker);picker.latitude.value='';picker.longitude.value='';refreshMap();updateOrderPrice();
     const query=picker.input.value.trim();if(query.length<3){picker.status.textContent='Type at least 3 characters and select a suggestion to fill the coordinates.';return;}
-    const version=picker.version;picker.status.textContent='Searching Portuguese addresses…';picker.timer=setTimeout(()=>searchAddress(picker,query,version),400);
+    const version=picker.version;picker.status.textContent='Searching Portuguese addresses...';picker.timer=setTimeout(()=>searchAddress(picker,query,version),250);
   }
   function resetAddressLookups(message='Type at least 3 characters and select a suggestion to fill the coordinates.'){
-    addressPickers.forEach(picker=>{stopAddressLookup(picker);picker.results=[];picker.selected=null;picker.list.replaceChildren();picker.status.textContent=message;});
+    addressPickers.forEach(picker=>{stopAddressLookup(picker);picker.results=[];picker.selected=null;picker.list.replaceChildren();closeAddressSuggestions(picker);picker.status.textContent=message;});
   }
-  addressPickers.forEach(picker=>{picker.input.addEventListener('input',()=>handleAddressInput(picker));picker.input.addEventListener('change',()=>selectAddressSuggestion(picker));});
+  addressPickers.forEach(picker=>{
+    picker.active=-1;
+    picker.input.addEventListener('input',()=>handleAddressInput(picker));
+    picker.input.addEventListener('focus',()=>showAddressSuggestions(picker));
+    picker.input.addEventListener('blur',()=>closeAddressSuggestions(picker));
+    picker.input.addEventListener('keydown',event=>{
+      if(event.key==='Escape'){closeAddressSuggestions(picker);return;}
+      if((event.key==='ArrowDown'||event.key==='ArrowUp')&&picker.results.length){event.preventDefault();showAddressSuggestions(picker);activateAddressSuggestion(picker,(picker.active+(event.key==='ArrowDown'?1:picker.active<0?0:-1)+picker.results.length)%picker.results.length);}
+      else if(event.key==='Enter'&&!picker.list.hidden&&picker.results.length){event.preventDefault();applyAddressSelection(picker,picker.results[picker.active>=0?picker.active:0]);}
+    });
+  });
   function initializeMap(){if(map||!window.L){if(!window.L)$('client-map-status').textContent='Map library unavailable. Check your Internet connection. GPS inputs still work.';return;}map=L.map('client-order-map').setView(sampleMapLocation,14);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap contributors'}).addTo(map);map.on('click',e=>{const kind=document.querySelector('input[name="map-target"]:checked')?.value||'origin';$(kind==='origin'?'origin-lat':'dest-lat').value=e.latlng.lat.toFixed(6);$(kind==='origin'?'origin-lng':'dest-lng').value=e.latlng.lng.toFixed(6);refreshMap();updateOrderPrice();});refreshMap();}
   function refreshMap(){
     if(!map)return;

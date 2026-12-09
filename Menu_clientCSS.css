@@ -123,3 +123,12 @@
 /* WP5: delivery code */
 .client-delivery-code { margin: 12px 0 0; font-size: 14px; }
 .client-delivery-code strong { font-family: var(--font-mono, monospace); font-size: 18px; letter-spacing: .15em; margin-left: 6px; }
+
+/* Address suggestions use the form palette and stay attached to their input. */
+.client-address-picker{position:relative;}
+.client-address-suggestions[hidden]{display:none;}
+.client-address-suggestions{position:absolute;z-index:20;inset:calc(100% + 5px) 0 auto;max-height:280px;overflow-y:auto;border:1px solid var(--border);border-radius:16px;background:var(--surface);box-shadow:0 10px 24px #083e4320;}
+.client-address-suggestions [role="option"]{display:block;width:100%;padding:12px 16px;border:0;border-bottom:1px solid var(--border);border-radius:0;text-align:left;background:transparent;color:var(--ink);font:inherit;cursor:pointer;white-space:normal;overflow-wrap:anywhere;}
+.client-address-suggestions [role="option"]:last-child{border-bottom:0;}
+.client-address-suggestions [role="option"]:hover,.client-address-suggestions [aria-selected="true"]{background:var(--surface-soft);outline:2px solid var(--focus);outline-offset:-2px;}
+.client-address-suggestions small{display:block;margin-top:3px;color:var(--muted);font-size:11px;}

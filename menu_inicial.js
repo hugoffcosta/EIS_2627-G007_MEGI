@@ -389,8 +389,8 @@ document.querySelector('#year').textContent = new Date().getFullYear();
 let quoteVersion = 0;
 let lastQuote = null;
 const quoteForm = document.querySelector('#quote-form');
-// Public Photon geocoding and OSRM road routing (OpenStreetMap data).
-// These public services are suitable for this prototype; production needs a hosted service/SLA.
+// Same-origin address search with provider fallback; OSRM road routing.
+// Address selection and route calculation remain independent.
 const originInput = document.querySelector('#origin');
 const destinationInput = document.querySelector('#destination');
 const distanceInput = document.querySelector('#distance');
@@ -466,23 +466,17 @@ const locationPickers = [originInput, destinationInput].map(input => {
   async function search(version, query) {
     const controller = new AbortController();
     picker.controller = controller;
-    const timeout = setTimeout(() => controller.abort(), 12000);
+    const timeout = setTimeout(() => controller.abort(), 10000);
     try {
       const key = query.toLocaleLowerCase('pt-PT');
       let results = locationCache.get(key);
       if (!results) {
-        const params = new URLSearchParams({ q: query + ', Portugal', limit: '10', lang: 'en' });
-        const data = await fetchRouteJson(`https://photon.komoot.io/api/?${params}`, controller.signal);
-        const seen = new Set();
-        results = (data.features || []).filter(item => item.properties?.countrycode?.toUpperCase() === 'PT' && item.geometry?.type === 'Point' && item.geometry.coordinates?.length === 2 && item.geometry.coordinates.every(Number.isFinite)).map(item => {
-          const p = item.properties;
-          return { coordinates: item.geometry.coordinates.join(','), label: [...new Set([p.name, [p.street, p.housenumber].filter(Boolean).join(' '), p.postcode, p.city || p.town || p.village, p.state].filter(Boolean))].join(', ') };
-        }).filter(place => {
-          const key = place.label + place.coordinates;
-          if (!place.label || seen.has(key)) return false;
-          seen.add(key); return true;
-        }).slice(0, 5);
+        const params = new URLSearchParams({ q: query });
+        const data = await fetchRouteJson(`backend/api/addresses.php?${params}`, controller.signal);
+        if (!data.ok || !Array.isArray(data.places)) throw new Error(data.error || 'Address lookup unavailable');
+        results = data.places.map(place => ({label: place.label, coordinates: `${place.longitude},${place.latitude}`}));
         locationCache.set(key, results);
+        if (locationCache.size > 100) locationCache.delete(locationCache.keys().next().value);
       }
       if (version !== picker.version) return;
       picker.results = results;
@@ -519,7 +513,7 @@ const locationPickers = [originInput, destinationInput].map(input => {
     const query = input.value.trim();
     picker.state = query.length >= 3 ? 'loading' : 'idle';
     renderLocationStatuses();
-    if (query.length >= 3) picker.timer = setTimeout(() => search(version, query), 400);
+    if (query.length >= 3) picker.timer = setTimeout(() => search(version, query), 250);
   });
   input.addEventListener('focus', show);
   input.addEventListener('blur', close);
