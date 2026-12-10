@@ -920,6 +920,9 @@ class OrderService
     /** Pedido HTTP à API do MockGateway, com a chave secreta (Bearer). */
     public function gateway(string $method, string $path, ?array $body = null): array
     {
+        if (trim(MOCKGATEWAY_KEY) === '') {
+            throw new RuntimeException('The payment gateway is not configured. Set MOCKGATEWAY_KEY on the server or mockgateway_key in backend/config/config.local.php.', 500);
+        }
         if (!function_exists('curl_init')) {
             throw new RuntimeException('The PHP curl extension is required for payments.', 500);
         }
@@ -948,7 +951,7 @@ class OrderService
         }
         $data = json_decode($response, true);
         if ($code === 401) {
-            throw new RuntimeException('The payment gateway rejected the API key. Check MOCKGATEWAY_KEY in config.php.', 502);
+            throw new RuntimeException('The payment gateway rejected the API key. Check the server environment or backend/config/config.local.php.', 502);
         }
         if ($code < 200 || $code >= 300 || !is_array($data)) {
             $message = $data['error']['message'] ?? $data['message'] ?? "HTTP $code";

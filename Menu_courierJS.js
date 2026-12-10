@@ -1931,7 +1931,16 @@ document.addEventListener('click', async event => {
     // ---- WP1: encomendas disponíveis lidas da base de dados ----
     // O servidor (orders.php?action=available) só devolve encomendas com estado 'paid' e pagamento aprovado,
     // por isso uma encomenda por pagar nunca aparece aqui.
-    const cityOf=(address,fallback)=>{const parts=String(address||'').split(',').map(part=>part.trim()).filter(Boolean);return parts.length?parts[parts.length-1].replace(/^\d{4}-\d{3}\s*/,'')||parts[0]:fallback;};
+    const cityOf=(address,fallback)=>{
+        const raw=String(address||'').split(',').map(part=>part.trim()).filter(Boolean);
+        const hasCountry=/^(?:PRT|PT|Portugal|Portuguese Republic)$/i.test(raw[raw.length-1]||'');
+        const parts=raw.filter(part=>!/^(?:PRT|PT|Portugal|Portuguese Republic)$/i.test(part)).map(part=>part.replace(/^\d{4}(?:-\d{3})?\s*/, '').trim()).filter(Boolean);
+        if(!parts.length)return fallback;
+        // Provider labels include the municipality before the final district and country.
+        const municipality=parts[parts.length-2];
+        if(hasCountry&&parts.length>=3&&!/^(?:rua|avenida|av\.?|travessa|largo|cal[c\u00e7]ada|estrada|pra[c\u00e7]a|alameda|rotunda|caminho)\b/i.test(municipality))return municipality;
+        return parts[parts.length-1];
+    };
     function serverOffer(o) {
         const day=String(o.expected_delivery_time||'').slice(0,10);
         const express=o.service_type!=='standard';
