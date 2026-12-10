@@ -51,6 +51,7 @@
         <div class="client-payment-options">
           <label class="client-payment-option"><input type="radio" name="client-payment-method" value="mbway" required><span>MB WAY</span></label>
           <label class="client-payment-option"><input type="radio" name="client-payment-method" value="card" required><span>Card</span></label>
+          <label class="client-payment-option"><input type="radio" name="client-payment-method" value="paypal" required><span>PayPal</span></label>
         </div>
       </fieldset>
       <section id="payment-redirect-info" class="client-payment-details" aria-labelledby="payment-redirect-title">
@@ -58,13 +59,16 @@
         <div data-payment-group="mbway" class="form-grid" hidden>
           <div class="form-group full-width"><label for="payment-phone">Mobile Number *</label><input id="payment-phone" data-payment-detail="phone" type="tel" autocomplete="tel" inputmode="tel" placeholder="+351 912 345 678" pattern="(?:\+351[ ]?)?9[0-9]{2}[ ]?[0-9]{3}[ ]?[0-9]{3}" disabled></div>
         </div>
+        <div data-payment-group="paypal" class="form-grid" hidden>
+          <div class="form-group full-width"><label for="payment-paypal-email">PayPal Account Email *</label><input id="payment-paypal-email" data-payment-detail="paypal_email" type="email" autocomplete="email" maxlength="254" placeholder="name@example.com" disabled></div>
+        </div>
         <div data-payment-group="card" class="form-grid" hidden>
           <div class="form-group full-width"><label for="payment-holder">Cardholder Name *</label><input id="payment-holder" data-payment-detail="holder" autocomplete="cc-name" maxlength="100" pattern=".*\S.*" disabled></div>
           <div class="form-group full-width"><label for="payment-number">Card Number *</label><input id="payment-number" data-payment-detail="number" inputmode="numeric" autocomplete="cc-number" pattern="[0-9]{16}" maxlength="16" placeholder="1234567890123456" disabled></div>
           <div class="form-group"><label for="payment-expiry">Expiry Date (MM/YY) *</label><input id="payment-expiry" data-payment-detail="expiry" inputmode="numeric" autocomplete="cc-exp" pattern="(0[1-9]|1[0-2])/[0-9]{2}" maxlength="5" placeholder="MM/YY" disabled></div>
           <div class="form-group"><label for="payment-cvv">CVV *</label><input id="payment-cvv" data-payment-detail="cvv" type="password" inputmode="numeric" autocomplete="off" pattern="[0-9]{3}" maxlength="3" disabled></div>
         </div>
-        <p id="client-payment-redirect-note" class="client-note">Only a masked reference is sent to TrustPort. Complete payment on the MockGateway page.</p>
+        <p id="client-payment-redirect-note" class="client-note">TrustPort stores only a masked reference (last 4 digits or masked PayPal email). Complete payment on the MockGateway page.</p>
       </section>
 
       <p id="client-order-feedback" class="client-feedback" role="alert" aria-live="assertive"></p>

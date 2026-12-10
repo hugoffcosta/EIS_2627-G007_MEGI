@@ -861,3 +861,6 @@ CREATE TABLE IF NOT EXISTS operating_cost (
  FOREIGN KEY(admin_id) REFERENCES admin_profile(admin_id) ON DELETE SET NULL,
  INDEX(cost_date)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Staff approved by the admin start with the default password 123456 and must define their own at the first login.
+ALTER TABLE user ADD COLUMN IF NOT EXISTS must_change_password TINYINT(1) NOT NULL DEFAULT 0;

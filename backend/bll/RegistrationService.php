@@ -741,13 +741,14 @@ class RegistrationService
             $credentials=[];
             if($status==='approved'){
                 $db=Database::getConnection();
-                $q=$db->prepare('UPDATE user u JOIN staff_profile sp ON sp.user_id=u.user_id SET u.password_hash=? WHERE sp.staff_id=?');$q->execute([password_hash('123456',PASSWORD_DEFAULT),$staffId]);
+                // Default password 123456: the staff member must replace it at the first login (must_change_password).
+                $q=$db->prepare('UPDATE user u JOIN staff_profile sp ON sp.user_id=u.user_id SET u.password_hash=?, u.must_change_password=1 WHERE sp.staff_id=?');$q->execute([password_hash('123456',PASSWORD_DEFAULT),$staffId]);
                 $q=$db->prepare('UPDATE staff_profile SET credentials_email_simulated_at=NOW() WHERE staff_id=?');$q->execute([$staffId]);
                 $q=$db->prepare('SELECT u.email FROM user u JOIN staff_profile sp ON sp.user_id=u.user_id WHERE sp.staff_id=?');$q->execute([$staffId]);
                 $credentials=['default_password'=>'123456','credentials_email_simulated'=>true,'email'=>$q->fetchColumn()];
             }
             $this->users->createNotification($this->users->findStaffUserId($staffId), null, 'approval', $status === 'approved'
-                ? 'Your staff registration was approved. You can now log in.'
+                ? 'Your staff registration was approved. Log in with your email and the initial password 123456; you will be asked to set your own password immediately.'
                 : 'Your staff registration was not approved.' . ($reason !== '' ? " Reason: $reason" : ''));
             Database::commit();
             return ['status' => $status]+$credentials;

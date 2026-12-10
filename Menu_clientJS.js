@@ -373,6 +373,7 @@ fetch('backend/api/auth.php?action=me')
       if(!field('holder').value.trim())field('holder').setCustomValidity('Enter the cardholder name.');
     }
     for(const input of form.querySelectorAll('input[required]'))if(!input.checkValidity()){input.reportValidity();return null;}
+    if(method==='paypal')return {email:field('paypal_email').value.trim()};
     if(!['mbway','card'].includes(method))return null;
     return {last_four:field(method==='card'?'number':'phone').value.replace(/\D/g,'').slice(-4)};
   }
@@ -404,7 +405,7 @@ fetch('backend/api/auth.php?action=me')
     if(!coordValues()){feedback.textContent='Latitude must be between −90 and 90 and longitude between −180 and 180.';$('origin-lat').focus();return;}
     const items=productItems();if(items.length===0||items.some(x=>!x.description.trim()||!(x.quantity>=1&&Number.isInteger(x.quantity))||!(x.weight>0&&x.volume>0))){feedback.textContent='At least one valid product is required. Each product needs a description, quantity, weight and volume.';return;}
     // Sprint 2: a encomenda é gravada na base de dados; o preço é calculado de novo no servidor (nunca é enviado pelo browser)
-    const paymentMethod=orderForm.querySelector('input[name="client-payment-method"]:checked')?.value;if(!paymentMethod){feedback.textContent='Select MB WAY or Card.';return;}
+    const paymentMethod=orderForm.querySelector('input[name="client-payment-method"]:checked')?.value;if(!paymentMethod){feedback.textContent='Select MB WAY, Card or PayPal.';return;}
     const body={...orderPayload(),pickup_address:$('pickup-address').value.trim(),dropoff_address:$('dropoff-address').value.trim(),pickup_at:$('client-pickup-at').value,service_type:$('client-order-service').value,notes:$('client-order-notes').value.trim()};
     const submitButton=orderForm.querySelector('button[type="submit"]');if(submitButton)submitButton.disabled=true;feedback.textContent='Saving your order…';
     try{const response=await fetch('backend/api/orders.php?action=create',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),data=await response.json();if(!response.ok||!data.ok){feedback.textContent=data.error||'Could not save this order.';return;}

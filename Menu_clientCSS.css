@@ -64,7 +64,7 @@
 .client-order-price .client-note{max-width:480px;margin:0;}
 .client-payment-method{margin:0 0 22px;padding:0;border:0;}
 .client-payment-method legend{margin-bottom:12px;font-size:14px;font-weight:650;color:var(--petrol);}
-.client-payment-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;}
+.client-payment-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;}
 .client-payment-option{display:flex;align-items:center;gap:10px;min-height:54px;padding:14px 16px;border:1px solid var(--border);border-radius:14px;background:var(--surface-soft);cursor:pointer;}
 .client-payment-option input{width:auto!important;accent-color:var(--green);}
 .client-payment-option span{font-size:13px;font-weight:600;color:var(--petrol);}

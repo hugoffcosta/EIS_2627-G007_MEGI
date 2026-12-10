@@ -329,4 +329,29 @@ class UserDAL
         if($changed){$update=$this->db->prepare('UPDATE user u JOIN staff_profile sp ON sp.user_id=u.user_id SET u.account_status=? WHERE sp.staff_id=?');$update->execute([$status==='approved'?'active':'rejected',$staffId]);}
         return $changed;
     }
+    
+    // ------------------------------------------------------------------
+    // Mandatory change of the initial password (staff approved with 123456)
+    // ------------------------------------------------------------------
+
+    public function mustChangePassword(int $userId): bool
+    {
+        $stmt = $this->db->prepare('SELECT must_change_password FROM user WHERE user_id = ?');
+        $stmt->execute([$userId]);
+        return (int) $stmt->fetchColumn() === 1;
     }
+
+    public function lockPasswordHash(int $userId): ?string
+    {
+        $stmt = $this->db->prepare('SELECT password_hash FROM user WHERE user_id = ? FOR UPDATE');
+        $stmt->execute([$userId]);
+        $hash = $stmt->fetchColumn();
+        return $hash === false ? null : (string) $hash;
+    }
+
+    public function setNewPassword(int $userId, string $passwordHash): void
+    {
+        $stmt = $this->db->prepare('UPDATE user SET password_hash = ?, must_change_password = 0 WHERE user_id = ?');
+        $stmt->execute([$passwordHash, $userId]);
+    }
+}

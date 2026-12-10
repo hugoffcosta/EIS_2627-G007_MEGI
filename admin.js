@@ -582,7 +582,7 @@ window.addEventListener('focus',window.refreshAdminDashboard);document.addEventL
                 ? `Staff member "${name}" was approved successfully!`
                 : `The registration of "${name}" was rejected.`);
             if(staffAction==='approve'){
-                alert('Initial login password: '+result.default_password+'\nThe staff member can change it in My Account > Change Password.');
+                alert('Initial login password: '+result.default_password+'\nAt the first login the staff member is required to set a new password before using the panel.');
                 alert('Access credentials have been sent to '+result.email+'.');
             }
             loadStaff();window.refreshActiveStaff?.();window.refreshAdminDashboard?.();
