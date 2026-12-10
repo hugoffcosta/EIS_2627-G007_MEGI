@@ -63,6 +63,31 @@ function switchTab(event, tabId) {
         if (activeLink) activeLink.classList.add('active');
     }
 }
+const staffDrivePhotos = {
+    1: '1GTqY668ZA20c8M4yR7CfbuZWvpbbWdF3', // EMP-001
+    2: '1FP0JfiNfo-oGyzYM2ZTKhFE-dMOGJ0gg',
+    3: '1775GdSaQJKUfFiwrFujb2oqtzGVIfwLA',
+    4: '1twBuAWmB2ivcpmzd8EYf-8cIREEcD_vL',
+    5: '16JOnJkQ01StIibyH32meZDVhUAaZvDex',
+    6: '1GYsiE7Dv5m_g4pU5-BLr8xcrfNBUwdhW',
+    7: '1rAMZtArJePkyqY6Lzgh0A0FQPBM1JSpk',
+    8: '1FljL6OHv1aEdUvuOrh9XYuLF3I5pc3t3',
+    9: '1h6h5RslidnP9ex42rt7W42nL4WZ9QVw3',
+    10: '1V2Z7D_IRgR21nzDMu3MBhgJqwlkRXPs2',
+    11: '1BDHEmsakpilcaMBgrOeUCypupSSeBwO7',
+    12: '1fCqZFeCMGAZCKyyM9MQZ61JtBX381K99',
+    13: '1rvZyZUWCV1S6s0m1OLXNpmqsr6TIF4em',
+    14: '1NJHycht-nw8BqzDy-eVa5z3qm93BaaMM',
+    15: '1X2KZLomP9Wz-8XcOykN27Z6eu8bjdWT0'
+};
+
+function getStaffPhotoUrl(emp) {
+    if (emp.customPhoto) return emp.customPhoto;
+    const driveId = staffDrivePhotos[emp.id];
+    if (driveId) return `https://drive.google.com/uc?export=view&id=${driveId}`;
+    const formattedId = String(emp.id).padStart(3, '0');
+    return `fotos_staff/EMP${formattedId}.jpeg`;
+}
 
 function loadEmployeeData(empId) {
     const emp = employeesData.find(e => e.id === empId);
@@ -92,11 +117,10 @@ function loadEmployeeData(empId) {
         photoFallback.innerText = initials;
         photoFallback.style.display = 'none';
     }
-
+    
     if (photoImg) {
         photoImg.style.display = 'block';
-        const formattedId = String(emp.id).padStart(3, '0');
-        photoImg.src = emp.customPhoto || `fotos_staff/EMP${formattedId}.jpeg`;
+        photoImg.src = getStaffPhotoUrl(emp);
     }
 
     // Preencher campos do formulário
@@ -312,7 +336,7 @@ function renderChatSidebar() {
         const previewText = lastMsg.type === 'outgoing' ? `You: ${lastMsg.text}` : lastMsg.text;
 
         const formattedId = String(emp.id).padStart(3, '0');
-        const photoPath = emp.customPhoto || `fotos_staff/EMP${formattedId}.jpeg`;
+        const photoPath = getStaffPhotoUrl(emp);
 
         const li = document.createElement('li');
         li.className = `chat-item ${empId === activeChatEmpId ? 'active' : ''}`;
@@ -358,7 +382,7 @@ function selectChat(empId) {
     renderChatSidebar();
 
     const formattedId = String(emp.id).padStart(3, '0');
-    const photoPath = emp.customPhoto || `fotos_staff/EMP${formattedId}.jpeg`;
+    const photoPath = getStaffPhotoUrl(emp);
 
     // Se tiveres um elemento no cabeçalho do chat para a foto (ex: ID 'chat-active-avatar'), atualiza-o aqui:
     const activeAvatar = document.getElementById('chat-active-avatar');
@@ -442,7 +466,7 @@ function renderEmployeesTable() {
 
     employeesData.forEach(emp => {
         const formattedId = String(emp.id).padStart(3, '0');
-        const photoPath = emp.customPhoto || `fotos_staff/EMP${formattedId}.jpeg`;
+        const photoPath = getStaffPhotoUrl(emp);
 
         const tr = document.createElement('tr');
         tr.innerHTML = `
