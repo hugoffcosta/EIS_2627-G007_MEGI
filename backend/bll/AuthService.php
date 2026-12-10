@@ -40,7 +40,7 @@ class AuthService
      *   sem sessão   -> RuntimeException com código 401
      *   role errado  -> RuntimeException com código 403
      */
-    public static function requireRole(string $role): array
+    public static function requireRole(string $role, bool $allowPasswordChange = false): array
     {
         self::startSession();
         if (empty($_SESSION['role'])) {
@@ -64,6 +64,10 @@ class AuthService
         if($role==='staff'){
             $q=Database::getConnection()->prepare('SELECT sp.approval_status,u.account_status,u.closed_at,u.blocked_at FROM staff_profile sp JOIN user u ON u.user_id=sp.user_id WHERE sp.staff_id=? AND u.user_id=?');$q->execute([$_SESSION['staff_id']??0,$_SESSION['user_id']??0]);$staff=$q->fetch();
             if(!$staff||$staff['approval_status']!=='approved'||$staff['account_status']!=='active'||$staff['closed_at']!==null||$staff['blocked_at']!==null)throw new RuntimeException('Your staff account is not approved or is inactive.',403);
+        }
+        // Initial password (123456) still in use: every endpoint is blocked until the user defines a new one.
+        if (!$allowPasswordChange && !empty($_SESSION['must_change_password'])) {
+            throw new RuntimeException('You must set a new password before continuing.', 403);
         }
         return $_SESSION;
     }
@@ -147,6 +151,10 @@ class AuthService
                 }
                 $this->checkApproval($profile['approval_status'], 'the administrator');
                 $extra = ['staff_id' => (int) $profile['staff_id']];
+                // Approved with the default password: a new password is mandatory before using the panel
+                if ($this->users->mustChangePassword($userId)) {
+                    $extra['must_change_password'] = true;
+                }
                 break;
 
             case 'admin':
@@ -339,9 +347,55 @@ class AuthService
         if (empty($_SESSION['role'])) {
             return null;
         }
+        if (!empty($_SESSION['must_change_password'])) {
+            // Only what the page needs to show the mandatory password change
+            $session = self::requireRole($_SESSION['role'], true);
+            return ['role' => $session['role'], 'name' => $session['name'], 'email' => $session['email'],
+                    'must_change_password' => true];
+        }
         self::requireRole($_SESSION['role']);
 
         require_once __DIR__ . '/ProfileService.php';
         return (new ProfileService())->getMine();
+    }
+
+    /**
+     * Mandatory change of the initial password (staff approved with 123456).
+     * The current password is checked again; the new one must have 8+ characters,
+     * an uppercase letter and a number, match the confirmation and differ from the initial one.
+     */
+    public function changeInitialPassword(string $current, string $new, string $confirm): array
+    {
+        $session = self::requireRole($_SESSION['role'] ?? '', true);
+        if (empty($session['must_change_password']) || empty($session['user_id'])) {
+            throw new DomainException('There is no pending password change for this account.');
+        }
+        if (strlen($new) < 8 || !preg_match('/\p{Lu}/u', $new) || !preg_match('/[0-9]/', $new)) {
+            throw new InvalidArgumentException('The new password must have at least 8 characters, one uppercase letter and one number.');
+        }
+        if ($new !== $confirm) {
+            throw new InvalidArgumentException('The new passwords do not match.');
+        }
+        if ($new === $current || $new === '123456') {
+            throw new InvalidArgumentException('Choose a password different from the initial one.');
+        }
+
+        $userId = (int) $session['user_id'];
+        Database::beginTransaction();
+        try {
+            $hash = $this->users->lockPasswordHash($userId);
+            if ($hash === null || !password_verify($current, $hash)) {
+                throw new InvalidArgumentException('The current password is incorrect.');
+            }
+            $this->users->setNewPassword($userId, password_hash($new, PASSWORD_DEFAULT));
+            Database::commit();
+        } catch (Throwable $e) {
+            Database::rollBack();
+            throw $e;
+        }
+
+        session_regenerate_id(true);
+        unset($_SESSION['must_change_password']);
+        return $this->currentUser();
     }
 }

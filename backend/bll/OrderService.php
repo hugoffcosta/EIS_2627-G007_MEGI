@@ -788,7 +788,7 @@ class OrderService
             'description'   => "Trustport order ORD-$orderId",
             'customer'      => "client_$clientId",
             'receipt_email' => $session['email'],
-            'metadata'      => ['order_id' => (string) $orderId],
+            'metadata'      => ['order_id' => (string) $orderId, 'payment_method' => $method],
             'return_url'    => $returnUrl,
         ]);
         $paymentUrl = $intent['next_action']['redirect_to_url']['url'] ?? null;
@@ -803,14 +803,24 @@ class OrderService
     /** Only the last four digits cross the application boundary; never accept raw card/CVV data. */
     private function maskedPaymentDetails(string $method, array $details): string
     {
-        if (!in_array($method, ['mbway', 'card'], true)) {
-            throw new InvalidArgumentException('Choose MB WAY or Card.');
+        // Card and MB WAY: only the last four digits arrive (never the card number or CVV)
+        if (in_array($method, ['mbway', 'card'], true)) {
+            if (array_diff(array_keys($details), ['last_four']) || !is_string($details['last_four'] ?? null)
+                || !preg_match('/^[0-9]{4}$/D', $details['last_four'])) {
+                throw new InvalidArgumentException('Provide a valid masked payment reference.');
+            }
+            return ($method === 'card' ? 'Card **** ' : 'MB WAY ***** ') . $details['last_four'];
         }
-        if (array_diff(array_keys($details), ['last_four']) || !is_string($details['last_four'] ?? null)
-            || !preg_match('/^[0-9]{4}$/D', $details['last_four'])) {
-            throw new InvalidArgumentException('Provide a valid masked payment reference.');
+        // PayPal: the account email is validated and stored masked (e.g. "PayPal s***@mail.pt")
+        if ($method === 'paypal') {
+            $email = is_string($details['email'] ?? null) ? strtolower(trim($details['email'])) : '';
+            if (array_diff(array_keys($details), ['email']) || mb_strlen($email) > 254 || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                throw new InvalidArgumentException('Enter the email address of your PayPal account.');
+            }
+            [$local, $domain] = explode('@', $email, 2);
+            return mb_substr('PayPal ' . mb_substr($local, 0, 1) . '***@' . $domain, 0, 40);
         }
-        return ($method === 'card' ? 'Card **** ' : 'MB WAY ***** ') . $details['last_four'];
+        throw new InvalidArgumentException('Choose MB WAY, Card or PayPal.');
     }
 
     /** Express is a deadline; Standard is the earliest permitted delivery. */

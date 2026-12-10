@@ -46,6 +46,18 @@ try {
     if ($method === 'GET' && $action === 'active_staff') {
         respond(200,['ok'=>true]+(new RegistrationService())->activeStaff());
     }
+    // ---- MANDATORY CHANGE OF THE INITIAL PASSWORD (staff approved with 123456) ----
+    //   POST api/auth.php?action=change_password  {"current_password","new_password","confirm_password"}
+    if ($method === 'POST' && $action === 'change_password') {
+        $data = json_decode(file_get_contents('php://input'), true) ?? [];
+        $user = $auth->changeInitialPassword(
+            (string) ($data['current_password'] ?? ''),
+            (string) ($data['new_password'] ?? ''),
+            (string) ($data['confirm_password'] ?? '')
+        );
+        respond(200, ['ok' => true, 'user' => $user]);
+    }
+
     // ---- LOGIN ----
     if ($method === 'POST' && $action === 'login') {
         $data = json_decode(file_get_contents('php://input'), true) ?? [];

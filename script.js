@@ -10,8 +10,63 @@ fetch('backend/api/auth.php?action=me')
       return;
     }
     document.documentElement.style.visibility = '';
+    if (data.user.must_change_password) showMandatoryPasswordChange(data.user);
   })
   .catch(() => window.location.replace('Login_Staff_HTML.html'));
+
+// Primeiro login de um staff aprovado com a password inicial (123456): tem de definir a sua antes de usar o painel.
+// A janela não pode ser fechada; o servidor também bloqueia todos os pedidos até a password ser alterada.
+function showMandatoryPasswordChange(user) {
+  const dialog = document.createElement('dialog');
+  dialog.setAttribute('aria-labelledby', 'mandatory-password-title');
+  dialog.style.cssText = 'max-width:440px;width:calc(100% - 32px);border:none;border-radius:12px;padding:28px;box-shadow:0 20px 60px rgba(0,0,0,.25);font-family:inherit;';
+  dialog.innerHTML = `
+    <form novalidate>
+      <h2 id="mandatory-password-title" style="margin:0 0 8px;font-size:1.35rem;">Set your new password</h2>
+      <p style="margin:0 0 18px;color:#475569;line-height:1.5;">Welcome, <strong></strong>. Your account was approved with the initial password <strong>123456</strong>. For security, you must define your own password before using the staff panel.</p>
+      <div class="form-group" style="margin-bottom:12px;"><label for="mandatory-current" style="display:block;font-weight:600;margin-bottom:4px;">Current password *</label><input id="mandatory-current" type="password" autocomplete="current-password" required style="width:100%;padding:10px;box-sizing:border-box;"></div>
+      <div class="form-group" style="margin-bottom:12px;"><label for="mandatory-new" style="display:block;font-weight:600;margin-bottom:4px;">New password *</label><input id="mandatory-new" type="password" autocomplete="new-password" required minlength="8" style="width:100%;padding:10px;box-sizing:border-box;"><small style="color:#64748b;">At least 8 characters, one uppercase letter and one number.</small></div>
+      <div class="form-group" style="margin-bottom:12px;"><label for="mandatory-confirm" style="display:block;font-weight:600;margin-bottom:4px;">Confirm new password *</label><input id="mandatory-confirm" type="password" autocomplete="new-password" required style="width:100%;padding:10px;box-sizing:border-box;"></div>
+      <p class="mandatory-feedback" role="alert" style="color:#b91c1c;min-height:1.2em;margin:4px 0 14px;"></p>
+      <div style="display:flex;gap:10px;justify-content:flex-end;">
+        <button type="button" class="logout-btn" style="padding:10px 16px;">Log out</button>
+        <button type="submit" style="padding:10px 16px;background:#0b2a55;color:#fff;border:none;border-radius:8px;cursor:pointer;">Save password</button>
+      </div>
+    </form>`;
+  dialog.querySelector('p strong').textContent = user.name || user.email || '';
+  const form = dialog.querySelector('form'), feedback = dialog.querySelector('.mandatory-feedback');
+  const current = dialog.querySelector('#mandatory-current'), next = dialog.querySelector('#mandatory-new'), confirmation = dialog.querySelector('#mandatory-confirm');
+  // Não pode ser fechada com Esc
+  dialog.addEventListener('cancel', event => event.preventDefault());
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    feedback.textContent = '';
+    if (!current.value) { feedback.textContent = 'Enter your current password (123456).'; current.focus(); return; }
+    if (next.value.length < 8 || !/[A-Z]/.test(next.value) || !/[0-9]/.test(next.value)) { feedback.textContent = 'The new password must have at least 8 characters, one uppercase letter and one number.'; next.focus(); return; }
+    if (next.value !== confirmation.value) { feedback.textContent = 'The new passwords do not match.'; confirmation.focus(); return; }
+    if (next.value === current.value) { feedback.textContent = 'Choose a password different from the initial one.'; next.focus(); return; }
+    const submit = form.querySelector('button[type="submit"]');
+    submit.disabled = true;
+    try {
+      const response = await fetch('backend/api/auth.php?action=change_password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ current_password: current.value, new_password: next.value, confirm_password: confirmation.value })
+      });
+      const result = await response.json();
+      if (!response.ok || !result.ok) { feedback.textContent = result.error || 'Could not change the password.'; return; }
+      alert('Your password was changed. You can now use the staff panel.');
+      window.location.reload();
+    } catch (error) {
+      feedback.textContent = 'Could not reach the server. Check that Apache and MySQL are running in XAMPP.';
+    } finally {
+      submit.disabled = false;
+    }
+  });
+  document.body.append(dialog);
+  dialog.showModal();
+  current.focus();
+}
 
 // Sprint 2: o logout termina também a sessão no servidor
 document.addEventListener('click', async event => {
