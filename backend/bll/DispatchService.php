@@ -17,10 +17,15 @@
 require_once __DIR__ . '/../dal/DispatchDAL.php';
 require_once __DIR__ . '/../dal/OrderDAL.php';
 require_once __DIR__ . '/AuthService.php';
+require_once __DIR__ . '/../dal/PricingDAL.php';
 
 class DispatchService
 {
-    public const PRIORITY_MINUTES = 5;
+    private function priorityMinutes(): int
+    {
+        $value = (int) ((new PricingDAL())->current()['priority_offer_timeout_minutes'] ?? 5);
+        return $value > 0 ? $value : 5;
+    }
     private const EARTH_RADIUS_KM = 6371;
 
     private DispatchDAL $dal;
@@ -40,6 +45,7 @@ class DispatchService
     public function run(): void
     {
         $now = $this->now();
+        $this->dal->refreshPriorityDeadline($this->priorityMinutes());
         $this->dal->expireOverdue($now->format('Y-m-d H:i:s'));
         $this->dal->releaseUnavailable($now->format('Y-m-d H:i:s'));
 
@@ -60,7 +66,7 @@ class DispatchService
     /** Escolhe o estafeta elegível mais próximo da recolha; a proposta dura até ao fim da janela de 5 minutos. */
     private function offerToNearest(array $order, DateTimeImmutable $now): void
     {
-        $expires = (new DateTimeImmutable($order['queued_at'], $now->getTimezone()))->modify('+' . self::PRIORITY_MINUTES . ' minutes');
+        $expires = (new DateTimeImmutable($order['queued_at'], $now->getTimezone()))->modify('+' . $this->priorityMinutes() . ' minutes');
         if ($expires <= $now) {
             return;   // a janela acabou entretanto: a encomenda fica aberta a todos
         }
@@ -176,13 +182,14 @@ class DispatchService
         $now = $this->now();
         $at = $now->format('Y-m-d H:i:s');
 
+        $this->dal->refreshPriorityDeadline($this->priorityMinutes());
         $offer = $this->dal->lockPendingOffer($orderId, $courierId, $at);
         if ($offer !== null) {
             $this->dal->respond((int) $offer['offer_id'], 'accepted', $at);
             return;
         }
         if (!$this->dal->isOpenToAll($orderId, $this->windowStart($now))) {
-            throw new DomainException('This order is reserved for the nearest courier during its first ' . self::PRIORITY_MINUTES . ' minutes.');
+            throw new DomainException('This order is reserved for the nearest courier during its first ' . $this->priorityMinutes() . ' minutes.');
         }
         if (!$this->dal->courierCanTake($courierId, $serviceType, (int) $now->format('n'), (int) $now->format('Y'))) {
             throw new DomainException('Go available and use the work mode of this order to accept it.');
@@ -214,7 +221,7 @@ class DispatchService
     /** Encomendas que entraram na fila antes deste momento já passaram a janela de prioridade. */
     private function windowStart(DateTimeImmutable $now): string
     {
-        return $now->modify('-' . self::PRIORITY_MINUTES . ' minutes')->format('Y-m-d H:i:s');
+        return $now->modify('-' . $this->priorityMinutes() . ' minutes')->format('Y-m-d H:i:s');
     }
 
     private function now(): DateTimeImmutable

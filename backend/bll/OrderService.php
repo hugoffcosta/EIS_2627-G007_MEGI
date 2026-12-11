@@ -157,6 +157,17 @@ class OrderService
             }
             $row['cargo'] = implode(', ', $cargo);
         }
+        unset($row);
+        require_once __DIR__.'/RouteOptimizationService.php';
+        $planned=[];$optimizer=new RouteOptimizationService();
+        foreach($rows as &$row){
+            $routeId=(int)($row['route_id']??0);
+            if(!$routeId||isset($planned[$routeId])||!in_array($row['order_status'],['assigned','in_transit','failed','rto'],true))continue;
+            $planned[$routeId]=true;
+            try{$plan=$optimizer->optimizeRoute($routeId);if($plan)$row['route_plan']=$plan;}
+            catch(DomainException $e){$row['route_optimization_error']=$e->getMessage();}
+        }
+        unset($row);
         return $rows;
     }
 
@@ -518,6 +529,10 @@ class OrderService
                 $this->orders->storePod($orderId, $proof['photo'], $proof['signature'], $at, $proof['pickup']);
             }
             $this->orders->updateCourierStatus($orderId, (int) $session['courier_id'], $phase, $statuses[$phase], $at);
+            if(!empty($metadata['route_id'])){
+                require_once __DIR__.'/RouteOptimizationService.php';
+                (new RouteOptimizationService())->optimizeRoute((int)$metadata['route_id'],true);
+            }
             Database::commit();
         } catch (Throwable $e) { Database::rollBack(); throw $e; }
     }

@@ -24,7 +24,7 @@ class RouteDAL
     {
         $marks = implode(',', array_fill(0, count($orderIds), '?'));
         $q = $this->db->prepare(
-            "SELECT o.order_id, o.order_status, r.route_id, r.route_status,
+            "SELECT o.order_id, o.order_status, o.courier_phase, r.route_id, r.route_status,
                     COALESCE(o.actual_weight_kg, t.weight, 0) AS weight_kg, COALESCE(t.volume, 0) AS volume_m3,
                     EXISTS (SELECT 1 FROM sos_incident s WHERE s.route_id = r.route_id AND s.status IN ('open','in_progress')) AS has_sos
              FROM orders o
@@ -44,13 +44,13 @@ class RouteDAL
         return $q->fetchAll();
     }
 
-    /** Capacidade do veículo: o menor valor entre o veículo e o seu tipo (vehicle_type). */
+    /** Use the approved vehicle's capacity; type values are defaults only. */
     public function lockVehicleCapacity(int $vehicleId): ?array
     {
         $q = $this->db->prepare(
             "SELECT v.vehicle_id, v.type_name, v.license_plate, v.approval_status, v.operational_status,
-                    LEAST(COALESCE(v.max_weight_kg, vt.max_weight_kg), vt.max_weight_kg) AS max_weight_kg,
-                    LEAST(COALESCE(v.max_vol_m3, vt.max_vol_m3), vt.max_vol_m3) AS max_vol_m3
+                    COALESCE(v.max_weight_kg, vt.max_weight_kg) AS max_weight_kg,
+                    COALESCE(v.max_vol_m3, vt.max_vol_m3) AS max_vol_m3
              FROM vehicle v JOIN vehicle_type vt ON vt.type_name = v.type_name
              WHERE v.vehicle_id = ? FOR UPDATE"
         );
@@ -59,21 +59,25 @@ class RouteDAL
     }
 
     /** Carga das outras encomendas ativas que já seguem neste veículo (fora das que vão ser juntadas). */
-    public function otherLoadOnVehicle(int $vehicleId, array $excludeOrderIds): array
+    public function otherLoadOnVehicle(int $vehicleId, array $excludeOrderIds, bool $onboardOnly=false): array
     {
         $marks = implode(',', array_fill(0, count($excludeOrderIds), '?'));
+        $onboard=$onboardOnly?" AND (o.courier_phase IN ('picked_up','in_transit','delivery_day','rto') OR o.order_status='rto' OR (o.courier_phase IS NULL AND o.order_status='in_transit')) ":'';
         $q = $this->db->prepare(
-            "SELECT COALESCE(SUM(COALESCE(o.actual_weight_kg, t.weight)), 0) AS weight, COALESCE(SUM(t.volume), 0) AS volume
+            "SELECT COALESCE(SUM(COALESCE(o.actual_weight_kg, t.weight)), 0) AS weight,
+                    COALESCE(SUM(t.volume), 0) AS volume, COUNT(*) AS order_count
              FROM orders o
-             JOIN (SELECT op.order_id, SUM(p.weight_kg * op.quantity) AS weight, SUM(p.volume_m3 * op.quantity) AS volume
+             LEFT JOIN (SELECT op.order_id, SUM(p.weight_kg * op.quantity) AS weight, SUM(p.volume_m3 * op.quantity) AS volume
                    FROM order_product op JOIN product p ON p.product_id = op.product_id GROUP BY op.order_id) t
                ON t.order_id = o.order_id
              WHERE o.order_status IN ('assigned', 'in_transit', 'rto')
+               $onboard
                AND o.order_id NOT IN ($marks)
                AND EXISTS (SELECT 1 FROM route_order ro
                            JOIN route r ON r.route_id = ro.route_id
                            JOIN route_vehicle rv ON rv.route_id = r.route_id AND rv.end_time IS NULL
                            WHERE ro.order_id = o.order_id AND rv.vehicle_id = ?
+                             AND r.route_id = (SELECT MAX(current_ro.route_id) FROM route_order current_ro WHERE current_ro.order_id=o.order_id)
                              AND ro.execution_status = 'pending' AND r.route_status IN ('initiated', 'in_progress'))"
         );
         $q->execute([...$excludeOrderIds, $vehicleId]);
@@ -119,5 +123,44 @@ class RouteDAL
              WHERE r.route_id = ?"
         );
         $q->execute([$at, $routeId]);
+    }
+
+    public function optimizationRoute(int $routeId): ?array
+    {
+        $q=$this->db->prepare('SELECT * FROM route WHERE route_id=? FOR UPDATE');$q->execute([$routeId]);return $q->fetch()?:null;
+    }
+
+    public function optimizationOrders(int $routeId): array
+    {
+        $q=$this->db->prepare("SELECT o.order_id,o.order_status,o.courier_phase,o.status_updated_at,
+            o.pickup_address,o.dropoff_address,o.origin_lat,o.origin_long,o.dest_lat,o.dest_long,
+            ro.delivered_at,ro.execution_status,
+            COALESCE(o.actual_weight_kg,t.weight,0) AS weight_kg,COALESCE(t.volume,0) AS volume_m3,
+            (SELECT MIN(e.created_at) FROM order_event e WHERE e.order_id=o.order_id AND e.courier_id=r.courier_id
+             AND e.phase IN ('picked_up','in_transit','delivery_day','completed') AND e.created_at>=COALESCE(
+             (SELECT MAX(initial.created_at) FROM order_event initial WHERE initial.order_id=o.order_id
+              AND initial.courier_id=r.courier_id AND initial.phase='initiated'),r.created_at)) AS picked_at
+            FROM route_order ro JOIN route r ON r.route_id=ro.route_id JOIN orders o ON o.order_id=ro.order_id
+            LEFT JOIN (SELECT op.order_id,SUM(p.weight_kg*op.quantity) AS weight,SUM(p.volume_m3*op.quantity) AS volume
+                       FROM order_product op JOIN product p ON p.product_id=op.product_id GROUP BY op.order_id)t ON t.order_id=o.order_id
+            WHERE ro.route_id=? AND ro.route_id=(SELECT MAX(current_ro.route_id) FROM route_order current_ro WHERE current_ro.order_id=o.order_id)
+            ORDER BY o.order_id");$q->execute([$routeId]);return $q->fetchAll();
+    }
+
+    public function optimizationVehicle(int $routeId): ?array
+    {
+        $q=$this->db->prepare('SELECT vehicle_id FROM route_vehicle WHERE route_id=? AND end_time IS NULL ORDER BY start_time DESC LIMIT 1');
+        $q->execute([$routeId]);$id=$q->fetchColumn();return $id===false?null:$this->lockVehicleCapacity((int)$id);
+    }
+
+    public function saveOptimization(int $routeId,array $plan,string $signature): void
+    {
+        $q=$this->db->prepare('UPDATE route SET distance_km=?,optimization_json=?,optimization_signature=?,optimized_at=NOW() WHERE route_id=?');
+        $q->execute([$plan['distance_km'],json_encode($plan,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_PRESERVE_ZERO_FRACTION),$signature,$routeId]);
+        $clear=$this->db->prepare('UPDATE route_order SET pickup_order=NULL,delivery_order=NULL WHERE route_id=?');$clear->execute([$routeId]);
+        $order=[];$positions=[];
+        foreach($plan['stops']as$index=>$stop){$id=(int)$stop['order_id'];$positions[$id][$stop['kind']]=$index+1;if(!isset($order[$id]))$order[$id]=count($order)+1;}
+        $q=$this->db->prepare('UPDATE route_order SET pickup_order=?,delivery_order=?,stop_sequence=? WHERE route_id=? AND order_id=?');
+        foreach($positions as$id=>$parts)$q->execute([$parts['pickup']??null,$parts['dropoff']??null,$order[$id],$routeId,$id]);
     }
 }

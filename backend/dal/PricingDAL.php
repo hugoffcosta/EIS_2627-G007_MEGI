@@ -7,7 +7,7 @@ class PricingDAL
     {
         $row = Database::getConnection()->query(
             'SELECT setting_id, admin_id, fee_base, rate_km, rate_kg, express_multiplier,
-                    platform_commission_percent, updated_at FROM pricing_settings
+                    platform_commission_percent, priority_offer_timeout_minutes, updated_at FROM pricing_settings
              ORDER BY updated_at DESC, setting_id DESC LIMIT 1' . ($lock ? ' FOR UPDATE' : '')
         )->fetch();
         return $row ?: null;
@@ -16,10 +16,10 @@ class PricingDAL
     public function save(int $adminId, array $values): void
     {
         $stmt = Database::getConnection()->prepare(
-            'INSERT INTO pricing_settings (admin_id, fee_base, rate_km, rate_kg, express_multiplier, platform_commission_percent)
-             VALUES (?, ?, ?, ?, ?, ?)'
+            'INSERT INTO pricing_settings (admin_id, fee_base, rate_km, rate_kg, express_multiplier, platform_commission_percent, priority_offer_timeout_minutes)
+             VALUES (?, ?, ?, ?, ?, ?, ?)'
         );
         $stmt->execute([$adminId, $values['fee_base'], $values['rate_km'], $values['rate_kg'],
-                        $values['express_multiplier'], $values['platform_commission_percent']]);
+                        $values['express_multiplier'], $values['platform_commission_percent'], $values['priority_offer_timeout_minutes']]);
     }
 }

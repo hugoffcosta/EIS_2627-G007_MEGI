@@ -581,6 +581,22 @@ function toggleDetailsMap(id, lat1, lon1, lat2, lon2, originName, destName) {
     }
     if(form.elements.namedItem('nif')){form.elements.namedItem('nif').readOnly=false;form.elements.namedItem('nif').disabled=false;}
     let profile = null;
+    const emailInput=field('email');
+    let emailEdited=false,emailDraft='';
+    emailInput.readOnly=true;
+    emailInput.autocomplete='off';
+    const beginEmailEdit=()=>{emailInput.readOnly=false;};
+    emailInput.addEventListener('pointerdown',beginEmailEdit);
+    emailInput.addEventListener('keydown',event=>{
+        if(event.key.length===1||['Backspace','Delete'].includes(event.key))beginEmailEdit();
+    });
+    emailInput.addEventListener('input',event=>{
+        if(!emailInput.readOnly&&event.isTrusted&&event.inputType){emailEdited=true;emailDraft=emailInput.value;}
+        else emailInput.value=emailDraft;
+    });
+    emailInput.addEventListener('change',()=>{emailInput.value=emailDraft;});
+    emailInput.addEventListener('blur',()=>{emailInput.readOnly=true;emailInput.value=emailDraft;});
+
 
     function setFeedback(message, type) {
         feedback.className = 'profile-feedback' + (type ? ' ' + type : '');
@@ -595,6 +611,7 @@ function toggleDetailsMap(id, lat1, lon1, lat2, lon2, originName, destName) {
     }
 
     function fillForm() {
+        emailEdited=false;emailDraft=profile.email||'';emailInput.readOnly=true;
         ['name', 'email', 'phone', 'iban', 'nif', 'address', 'postal_code', 'city'].forEach(key => { if (field(key)) field(key).value = profile[key] || ''; });
         if (field('role')) field('role').value = profile.role_label;
         passwordFields.forEach(key => { field(key).value = ''; });
@@ -624,7 +641,7 @@ function toggleDetailsMap(id, lat1, lon1, lat2, lon2, originName, destName) {
             checks.iban = !iban ? 'This field is required.' : !/^PT50\d{21}$/.test(iban) ? 'Enter a valid Portuguese IBAN (PT50 followed by 21 digits).' : '';
         }
         const current = field('current_password').value, next = field('new_password').value, confirmation = field('confirm_password').value;
-        const changing = Boolean(current || next || confirmation);
+        const changing = Boolean(next || confirmation);
         checks.current_password = changing && !current ? 'Enter your current password.' : '';
         checks.new_password = changing && next.length < 8 ? 'The new password must have at least 8 characters.' : changing && next === current ? 'The new password must be different from the current one.' : '';
         checks.confirm_password = changing && confirmation !== next ? 'The passwords do not match.' : '';
@@ -654,9 +671,12 @@ function toggleDetailsMap(id, lat1, lon1, lat2, lon2, originName, destName) {
         event.preventDefault();
         setFeedback('', '');
         if (!profile) return;
+        emailInput.value=emailEdited?emailDraft:profile.email;
         if (!validate()) { setFeedback('Please correct the highlighted fields.', 'error'); return; }
         const body = {};
         ['name', 'email', 'phone', 'iban', 'nif', 'address', 'postal_code', 'city', ...passwordFields].forEach(key => { if (field(key)) body[key] = key.endsWith('password') ? field(key).value : field(key).value.trim(); });
+        if (!emailEdited) delete body.email;
+        if (!field('new_password').value && !field('confirm_password').value) passwordFields.forEach(key => { delete body[key]; });
         const save = form.querySelector('[type="submit"]');
         save.disabled = true;
         try {

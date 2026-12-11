@@ -639,7 +639,7 @@ window.addEventListener('focus',window.refreshAdminDashboard);document.addEventL
     const grid=form.querySelector('.form-grid')||form.querySelector('.profile-grid')||form;
     for(const [name,label] of [['address','Address'],['postal_code','Postal code'],['city','City'],['iban','IBAN']]){
         if(form.elements.namedItem(name))continue;
-        const group=document.createElement('div');group.className='profile-field';const caption=document.createElement('label'),input=document.createElement('input');input.className='form-control';input.name=name;input.id='my-profile-'+name;caption.htmlFor=input.id;caption.textContent=label;group.append(caption,input);grid.append(group);
+        const group=document.createElement('div');group.className='form-group';const caption=document.createElement('label'),input=document.createElement('input');input.className='form-control';input.name=name;input.id='my-profile-'+name;caption.htmlFor=input.id;caption.textContent=label;group.append(caption,input);grid.append(group);
     }
     if(form.elements.namedItem('nif')){form.elements.namedItem('nif').readOnly=false;form.elements.namedItem('nif').disabled=false;}
     let profile = null;
@@ -749,7 +749,7 @@ window.addEventListener('focus',window.refreshAdminDashboard);document.addEventL
 (() => {
     const form=document.getElementById('pricing-settings-form');if(!form)return;
     const fieldset=document.getElementById('pricing-settings-fields'),feedback=document.getElementById('pricing-feedback');
-    const keys=['fee_base','rate_km','rate_kg','express_multiplier','platform_commission_percent'];
+    const keys=['fee_base','rate_km','rate_kg','express_multiplier','platform_commission_percent','priority_offer_timeout_minutes'];
     let version=null,busy=false,dirty=false;
     const field=key=>form.elements.namedItem(key);
     const amount=n=>new Intl.NumberFormat('en-GB',{minimumFractionDigits:2,maximumFractionDigits:2}).format(n);
@@ -761,7 +761,7 @@ window.addEventListener('focus',window.refreshAdminDashboard);document.addEventL
         document.getElementById('pricing-commission-summary').textContent='TrustPort: '+amount(values.platform_commission_percent)+'% of the total. Courier: '+amount(100-values.platform_commission_percent)+'%. Commission is included in the total price.';
     }
     function populate(pricing){
-        version=pricing.setting_id;keys.forEach(key=>field(key).value=Number(pricing[key]).toFixed(2));
+        version=pricing.setting_id;keys.forEach(key=>field(key).value=key==='priority_offer_timeout_minutes'?String(pricing[key]):Number(pricing[key]).toFixed(2));
         dirty=false;preview();
         document.getElementById('pricing-last-saved').textContent='Last saved: '+String(pricing.updated_at).replace('T',' ')+'.';
     }
@@ -777,7 +777,7 @@ window.addEventListener('focus',window.refreshAdminDashboard);document.addEventL
         event.preventDefault();if(busy||version===null||!form.reportValidity())return;
         const body={setting_id:version,...Object.fromEntries(keys.map(key=>[key,Number(field(key).value)]))};
         busy=true;fieldset.disabled=true;message('Saving pricing settings…');
-        try{const response=await fetch('backend/api/pricing.php',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),data=await response.json();if(!response.ok||!data.ok)throw Error(data.error||'Could not save pricing settings.');populate(data.pricing);window.refreshAdminDashboard?.();message('Saved. New orders now use these rates and commission.','success');}
+        try{const response=await fetch('backend/api/pricing.php',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),data=await response.json();if(!response.ok||!data.ok)throw Error(data.error||'Could not save pricing settings.');populate(data.pricing);window.refreshAdminDashboard?.();message('Saved. Order settings and priority acceptance time have been updated.','success');}
         catch(error){message(error.message,'error');}
         finally{busy=false;fieldset.disabled=false;}
     });

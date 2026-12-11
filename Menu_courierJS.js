@@ -770,6 +770,15 @@ document.addEventListener('click', async event => {
         if(!scheduleColors.has(id))scheduleColors.set(id,Math.round(scheduleColors.size*137.508)%360);
         return scheduleColors.get(id);
     }
+    function scheduleDeliveryDate(order) {
+        const expected=new Date(order.expectedDeliveryAt);
+        if(serviceType(order)!=='standard')return expected;
+        // Calendar planning only: do not modify the order's payment-based delivery window.
+        const pickup=new Date(order.pickupAt).getTime();
+        if(!Number.isFinite(pickup))return expected;
+        const earliest=pickup+48*60*60*1000;
+        return new Date(Math.max(earliest,Number.isFinite(expected.getTime())?expected.getTime():earliest));
+    }
     function renderSchedule(s) {
         const start=new Date(scheduleWeek),end=addDays(start,7),filter=$('schedule-filter').value;
         $('schedule-week-label').textContent=`${start.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})} - ${addDays(end,-1).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})}`;
@@ -778,8 +787,8 @@ document.addEventListener('click', async event => {
         for(const item of records) {
             if(seen.has(item.order.id))continue;seen.add(item.order.id);
             if(filter!=='all'&&serviceType(item.order)!==filter)continue;
-            for(const [kind,value]of [['Pickup',item.order.pickupAt],[serviceType(item.order)==='express'?'Deliver by':'Deliver no earlier than',item.order.expectedDeliveryAt]]) {
-                const date=new Date(value);
+            for(const [kind,value]of [['Pickup',item.order.pickupAt],[serviceType(item.order)==='express'?'Deliver by':'Planned delivery',item.order.expectedDeliveryAt]]) {
+                const date=kind==='Pickup'?new Date(value):scheduleDeliveryDate(item.order);
                 if(date>=start&&date<end)events.push({item,kind,date});
             }
         }
@@ -797,7 +806,12 @@ document.addEventListener('click', async event => {
                 button.style.setProperty('--event-color',`hsl(${hue} 60% 35%)`);button.style.setProperty('--event-fill',`hsl(${hue} 60% 94%)`);
                 time.dateTime=event.date.toISOString();
                 button.setAttribute('aria-label',`${event.kind}, ${dateTime(event.date)}, ${order.id}, ${serviceName(order)}, ${order.origin} to ${order.destination}`);
-                button.append(serviceBadge(order),time,el('strong','',event.kind),el('span','',order.id),el('span','',event.kind==='Pickup'?order.pickup:order.dropoff),el('span','',event.item.status));
+                button.append(serviceBadge(order),time,el('strong','',event.kind));
+                if(event.kind!=='Pickup'&&serviceType(order)==='standard'&&Number.isFinite(new Date(order.pickupAt).getTime())) {
+                    const minimum=new Date(order.pickupAt).getTime()+48*60*60*1000;
+                    button.append(el('span','',`Pickup: ${dateTime(order.pickupAt)}`),el('span','',event.date.getTime()===minimum?'+48 hours after scheduled pickup':'Later scheduled delivery'));
+                }
+                button.append(el('span','',order.id),el('span','',event.kind==='Pickup'?order.pickup:order.dropoff),el('span','',event.item.status));
                 button.addEventListener('click',()=>showOrderDetails(order,event.item.status));content.append(button);
             }
             section.append(heading,content);fragment.append(section);
@@ -1401,7 +1415,11 @@ document.addEventListener('click', async event => {
         if(candidates.length<2)return;
         const chosen=[],vehicles=fleetVehicles().filter(vehicle=>vehicle.approved);
         const dialog=el('dialog','courier-dialog'),form=el('form'),msg=el('p','profile-feedback'),summary=el('p','combine-summary');msg.setAttribute('role','status');summary.setAttribute('aria-live','polite');
-        const ordersBox=el('fieldset','combine-group');ordersBox.append(el('legend','','1. Select the orders, in the order you will do them'));
+        const sequenceBox=el('fieldset','combine-group'),recommendedSequence=el('p','combine-summary');
+        sequenceBox.hidden=true;sequenceBox.append(el('legend','','3. Optimized route'),recommendedSequence);
+        const stopText=stops=>stops.map(stop=>`${stop.kind==='pickup'?'Pickup':'Delivery'} ${stop.order}`).join(' \u2192 ');
+
+        const ordersBox=el('fieldset','combine-group');ordersBox.append(el('legend','','1. Select the orders to combine'));
         for(const order of candidates){
             const label=el('label','combine-option'),box=el('input');box.type='checkbox';
             box.addEventListener('change',()=>{const index=chosen.indexOf(order);if(box.checked&&index<0)chosen.push(order);if(!box.checked&&index>=0)chosen.splice(index,1);update();});
@@ -1414,27 +1432,51 @@ document.addEventListener('click', async event => {
         }
         if(!vehicles.length)vehicleBox.append(el('p','','No approved vehicle is available.'));
         const selectedVehicle=()=>vehicles.find(vehicle=>vehicle.id===form.querySelector('[name="combine_vehicle"]:checked')?.value);
-        function update(){
+        let previewVersion=0,previewController;
+        async function update(){
+            const version=++previewVersion;previewController?.abort();msg.textContent='';sequenceBox.hidden=true;
             const weight=chosen.reduce((total,order)=>total+(order.actualWeight??order.weight??0),0),volume=chosen.reduce((total,order)=>total+(order.volume||0),0),vehicle=selectedVehicle();
-            summary.textContent=chosen.length<2?'Select at least two orders.':`Stops: ${chosen.map(order=>order.id).join(' \u2192 ')} | Total: ${amount(weight,'kg')} / ${amount(volume,'m\u00b3')}`+(vehicle?` | Vehicle limit: ${amount(vehicle.maxWeight,'kg')} / ${amount(vehicle.maxVolume,'m\u00b3')}`:'');
+            summary.textContent=chosen.length<2?'Select at least two orders.':`Selected orders: ${chosen.map(order=>order.id).join(', ')} | Total: ${amount(weight,'kg')} / ${amount(volume,'m\u00b3')}`+(vehicle?` | Vehicle limit: ${amount(vehicle.maxWeight,'kg')} / ${amount(vehicle.maxVolume,'m\u00b3')}`:'');
             summary.classList.toggle('is-over',!!vehicle&&chosen.length>1&&(weight>vehicle.maxWeight+1e-8||volume>vehicle.maxVolume+1e-8));
+            if(chosen.length<2||!vehicle)return;
+            msg.textContent='Calculating the optimized route...';
+            const controller=new AbortController();previewController=controller;
+            const timeout=setTimeout(()=>controller.abort(),25000);
+            try{
+                const response=await fetch('backend/api/routes.php?action=preview',{method:'POST',headers:{'Content-Type':'application/json'},signal:controller.signal,body:JSON.stringify({order_ids:chosen.map(order=>order.databaseId),vehicle_id:Number(vehicle.id)})}),data=await response.json();
+                if(version!==previewVersion)return;
+                if(!response.ok||!data.ok)throw Error(data.error||'Could not check the current vehicle load.');
+                msg.textContent='';
+                summary.textContent=`Selected orders: ${chosen.map(order=>order.id).join(', ')} | Selected: ${amount(data.selected_weight_kg,'kg')} / ${amount(data.selected_volume_m3,'m\u00b3')}`+(data.other_order_count?` | Other active orders (${data.other_order_count}): ${amount(data.other_weight_kg,'kg')} / ${amount(data.other_volume_m3,'m\u00b3')}`:'')+` | Vehicle total: ${amount(data.weight_kg,'kg')} / ${amount(data.volume_m3,'m\u00b3')} | Vehicle limit: ${amount(data.max_weight_kg,'kg')} / ${amount(data.max_vol_m3,'m\u00b3')}`;
+                summary.classList.toggle('is-over',!data.fits);
+                if(data.route_plan){
+                    const plan=data.route_plan;sequenceBox.hidden=false;
+                    recommendedSequence.textContent=stopText(plan.stops)+` | ${amount(plan.distance_km,'km')}`;
+                    if(plan.matrix_source==='haversine')recommendedSequence.textContent+=' | Estimated sequence: road distances are temporarily unavailable.';
+                    if(plan.routing_source!=='osrm_route')recommendedSequence.textContent+=' | Road geometry is temporarily unavailable.';
+                }
+
+                if(!data.fits)msg.textContent='The current or individual order load exceeds the vehicle capacity. Choose another vehicle or fewer orders.';
+            }catch(error){if(version===previewVersion)msg.textContent='Could not check current capacity. '+(error.name==='AbortError'?'Please try again.':error.message);}
+            finally{clearTimeout(timeout);}
+
         }
         const actions=el('div','dialog-actions'),cancel=el('button','back-button','Cancel'),save=el('button','next-button','Combine route');cancel.type='button';save.type='submit';actions.append(cancel,save);
-        form.append(el('h2','','Combine orders into one route'),el('p','','The server checks that the total weight and volume fit the chosen vehicle. The map then shows every pickup first and every drop-off after, in this order.'),ordersBox,vehicleBox,summary,msg,actions);
+        form.append(el('h2','','Combine orders into one route'),el('p','','Select the orders to combine and choose the vehicle. The stop sequence is optimized automatically to reduce distance and fuel use, respecting vehicle capacity, pickup before delivery and completed stops.'),ordersBox,vehicleBox,summary,sequenceBox,msg,actions);
         dialog.append(form);document.body.append(dialog);
-        cancel.addEventListener('click',()=>dialog.close());dialog.addEventListener('close',()=>dialog.remove());
+        cancel.addEventListener('click',()=>dialog.close());dialog.addEventListener('close',()=>{previewVersion++;previewController?.abort();dialog.remove();});
         form.addEventListener('submit',async event=>{
             event.preventDefault();
             const vehicle=selectedVehicle();
             if(chosen.length<2){msg.textContent='Select at least two orders.';return;}
             if(!vehicle){msg.textContent='Choose the vehicle for the route.';return;}
-            save.disabled=true;msg.textContent='Checking capacity and combining…';
+            previewVersion++;previewController?.abort();save.disabled=true;msg.textContent='Checking capacity and combining…';
             try{
                 const response=await fetch('backend/api/routes.php?action=merge',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({order_ids:chosen.map(order=>order.databaseId),vehicle_id:Number(vehicle.id)})}),data=await response.json();
                 if(!response.ok||!data.ok)throw Error(data.error||'Could not combine these orders.');
                 dialog.close();await loadCourierOrders();
                 const current=state();current.selectedOrderId=chosen[0].id;write(key,current);render();
-                notify({type:'order',title:'Route combined',message:`${chosen.map(order=>order.id).join(', ')} now share route R-${data.route_id} (${amount(data.weight_kg,'kg')} of ${amount(data.max_weight_kg,'kg')}).`,target:'orders',orderId:chosen[0].id});
+                notify({type:'order',title:'Route combined',message:`${chosen.map(order=>order.id).join(', ')} now share route R-${data.route_id} (${amount(data.selected_weight_kg,'kg')} of ${amount(data.max_weight_kg,'kg')}).`,target:'orders',orderId:chosen[0].id});
             }catch(error){msg.textContent=error.message;save.disabled=false;}
         });
         update();dialog.showModal();
@@ -1683,7 +1725,7 @@ document.addEventListener('click', async event => {
             tiles.on('tileerror',()=>{tileErrors++;backgroundError=true;status.textContent='OpenStreetMap tiles could not be loaded. Please try again later.';retry.hidden=false;});
             tiles.on('load',()=>{
                 backgroundError=tileErrors>0;
-                if(!backgroundError&&loadedKey===routeKey){status.textContent='Road route from pickup to destination. Driving time excludes live traffic.';retry.hidden=true;}
+                if(!backgroundError&&loadedKey===routeKey&&!order?.routePlan){status.textContent='Road route from pickup to destination. Driving time excludes live traffic.';retry.hidden=true;}
             });
             tiles.addTo(map);
         }
@@ -1734,6 +1776,7 @@ document.addEventListener('click', async event => {
         }
         async function refresh() {
             if(!order||container.closest('[data-courier-view]').hidden)return;
+            if(order.routePlan&&!order.routePlan.geometry){status.textContent='Loading the saved route from the server...';retry.hidden=false;return;}
             map?.invalidateSize({pan:false});
             if(loadedKey===routeKey||busyKey===routeKey||failedKey===routeKey)return;
             const selected=order,key=routeKey,token=version;busyKey=key;retry.hidden=true;
@@ -1741,17 +1784,28 @@ document.addEventListener('click', async event => {
             try {
                 const L=await mapLibrary();if(token!==version)return;
                 prepareMap(L);layers.clearLayers();
+                if(selected.routeOptimizationError)throw new Error(selected.routeOptimizationError);
                 // WP2: rota com várias encomendas -> todas as recolhas e depois todas as entregas, pela ordem da rota (OSRM)
-                if(Array.isArray(selected.routeStops)&&selected.routeStops.length>2) {
+                if(Array.isArray(selected.routeStops)&&selected.routeStops.length>=2) {
                     status.textContent='Locating the route stops\u2026';
                     const points=[];
                     for(const stop of selected.routeStops) {
                         const point=validCoordinates(stop.point)?stop.point:await geocode(address(stop.address,''));
                         if(token!==version)return;
                         points.push(point);
-                        addMarker(L,point,`${stop.kind==='pickup'?'Pickup':'Drop-off'} ${stop.n} \u00b7 ${stop.order}`,stop.address,stop.kind==='dropoff',`${stop.kind==='pickup'?'P':'D'}${stop.n}`);
+                        addMarker(L,point,`${stop.sequence?'Stop '+stop.sequence+': ':''}${stop.kind==='pickup'?'Pickup':'Drop-off'} ${stop.n} \u00b7 ${stop.order}`,stop.address,stop.kind==='dropoff',`${stop.kind==='pickup'?'P':'D'}${stop.n}`);
                     }
                     mapBounds=L.latLngBounds(points.map(latLng));resizeMap(true);
+                    if(selected.routePlan){
+                        const plan=selected.routePlan,geometry=plan.geometry;
+                        if(geometry?.type!=='LineString'||!Array.isArray(geometry.coordinates)||geometry.coordinates.length<2||!geometry.coordinates.every(validCoordinates))throw new Error('Stored route geometry is unavailable.');
+                        const schematic=plan.routing_source!=='osrm_route';
+                        const line=L.polyline(geometry.coordinates.map(latLng),{color:'#13866d',weight:5,opacity:.9,...(schematic?{dashArray:'6 8'}:{})}).addTo(layers);
+                        mapBounds=line.getBounds();resizeMap(true);
+                        $('tracking-distance').textContent=`${plan.routing_source==='haversine'?'~ ':''}${new Intl.NumberFormat('pt-PT',{maximumFractionDigits:1}).format(plan.distance_km)} km`;
+                        status.textContent=schematic?'Saved stop sequence. Road geometry unavailable; the dashed line is schematic.':`${plan.selection_mode==='manual'?'Your selected':'Recommended'} road route: ${plan.stops.length} stops. Pickup precedence and vehicle capacity are respected.`;
+                        retry.hidden=!backgroundError&&!schematic&&plan.matrix_source==='osrm';loadedKey=key;return;
+                    }
                     status.textContent='Calculating the multi-stop road route\u2026';
                     const route=await cached(routes,key,async()=>{
                         const data=await mapRequest(`${services.route}${points.map(point=>point.join(',')).join(';')}?overview=full&geometries=geojson&steps=false`),value=data.routes?.[0];
@@ -1762,7 +1816,7 @@ document.addEventListener('click', async event => {
                     const line=L.polyline(route.geometry.coordinates.map(latLng),{color:'#13866d',weight:5,opacity:.9}).addTo(layers);
                     mapBounds=line.getBounds();resizeMap(true);
                     $('tracking-distance').textContent=`${new Intl.NumberFormat('pt-PT',{maximumFractionDigits:1}).format(route.distance/1000)} km`;
-                    status.textContent=`Multi-stop road route: ${selected.routeStops.length} stops (all pickups first, then all drop-offs). Driving time excludes live traffic.`;
+                    status.textContent=`Multi-stop road route: ${selected.routeStops.length} stops in your saved sequence. Driving time excludes live traffic.`;
                     retry.hidden=!backgroundError;loadedKey=key;return;
                 }
                 status.textContent='Locating pickup and destination\u2026';
@@ -1798,7 +1852,18 @@ document.addEventListener('click', async event => {
                 if(token===version)container.setAttribute('aria-busy','false');
             }
         }
-        retry.addEventListener('click',()=>{if(backgroundError)tiles?.redraw();loadedKey='';failedKey='';refresh();});
+        retry.addEventListener('click',async()=>{
+            if(backgroundError)tiles?.redraw();
+            if(order?.routeId&&(order.routePlan||order.routeOptimizationError)){
+                retry.disabled=true;status.textContent='Refreshing the saved route...';
+                try{
+                    const response=await fetch('backend/api/routes.php?action=optimize',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({route_id:order.routeId})}),data=await response.json();
+                    if(!response.ok||!data.ok||!data.route_plan)throw Error(data.error||'Could not optimize this route.');
+                    optimizedRoutePlans.set(order.routeId,data.route_plan);routeKey='';loadedKey='';failedKey='';render();
+                }catch(error){status.textContent=error.message;retry.hidden=false;}
+                finally{retry.disabled=false;}
+            }else{loadedKey='';failedKey='';refresh();}
+        });
         function resizeMap(fit=false) {
             if(!map||container.closest('[data-courier-view]').hidden)return;
             map.invalidateSize({pan:false});
@@ -1807,7 +1872,7 @@ document.addEventListener('click', async event => {
         window.addEventListener('hashchange',()=>requestAnimationFrame(()=>{resizeMap(true);refresh();}));
         if(window.ResizeObserver)new ResizeObserver(()=>resizeMap(true)).observe(container);
         return {update(next) {
-            const key=next?JSON.stringify([next.id,next.pickup,next.origin,next.dropoff,next.destination,next.pickupCoordinates,next.dropoffCoordinates,(next.routeStops||[]).map(stop=>stop.kind+stop.order)]):'';
+            const key=next?JSON.stringify([next.id,next.pickup,next.origin,next.dropoff,next.destination,next.pickupCoordinates,next.dropoffCoordinates,next.routePlan?.signature,next.routePlan?.optimized_at,next.routePlan?.routing_source,next.routePlan?.distance_km,!!next.routePlan?.geometry,next.routeOptimizationError,(next.routeStops||[]).map(stop=>stop.kind+stop.order+!!stop.completed)]):'';
             if(key!==routeKey){version++;routeKey=key;order=next;failedKey='';clear();retry.hidden=true;container.setAttribute('aria-busy','false');}
             refresh();
         }};
@@ -1899,7 +1964,8 @@ document.addEventListener('click', async event => {
         $('order-tracking').hidden=!active;
         // WP2: se a encomenda selecionada partilha a rota com outras, o mapa mostra todas as paragens
         const routeMates=active&&active.routeId?s.activeOrders.map(item=>item.order).filter(order=>order.routeId===active.routeId).sort((a,b)=>a.stopSequence-b.stopSequence):[];
-        deliveryRoute.update(!active?null:routeMates.length<2?active:{...active,routeStops:[
+        const plan=active?(optimizedRoutePlans.get(active.routeId)||active.routePlan):null;
+        deliveryRoute.update(!active?null:plan?{...active,routePlan:plan,routeOptimizationError:null,routeStops:plan.stops.map((stop,index)=>({...stop,n:stop.n||index+1}))}:routeMates.length<2?active:{...active,routeStops:[
             ...routeMates.map((order,index)=>({kind:'pickup',n:index+1,order:order.id,address:order.pickup,point:order.pickupCoordinates})),
             ...routeMates.map((order,index)=>({kind:'dropoff',n:index+1,order:order.id,address:order.dropoff,point:order.dropoffCoordinates}))]});
         let combine=$('combine-route-open');
@@ -1950,6 +2016,7 @@ document.addEventListener('click', async event => {
         return {
             requestKey:o.offer_id?`offer-${o.offer_id}`:`order-${o.order_id}`,databaseId:o.order_id,offerId:o.offer_id||null,openToAll:!!o.open_to_all,deadline:o.seconds_left!=null?Date.now()+Number(o.seconds_left)*1000:null,offerDistance:o.offer_distance_km==null?null:Number(o.offer_distance_km),
             createdAt:String(o.created_at||'').replace(' ','T'),paidAt:String(o.paid_at||'').replace(' ','T'),
+
             client:String(o.client_name||'Client'),
             origin:cityOf(o.pickup_address,'Origin'),destination:cityOf(o.dropoff_address,'Destination'),
             pickup:String(o.pickup_address||coords(o.origin_lat,o.origin_lng)),dropoff:String(o.dropoff_address||coords(o.dest_lat,o.dest_lng)),
@@ -1983,6 +2050,7 @@ document.addEventListener('click', async event => {
         } finally {availableLoading=false;}
     }
 
+    const optimizedRoutePlans=new Map();
     let courierOrdersLoading=false;
     async function loadCourierOrders(){
         if(courierOrdersLoading)return;courierOrdersLoading=true;
@@ -1995,9 +2063,12 @@ document.addEventListener('click', async event => {
             for(const option of data.status_options)orderStatuses.set(option.code,option.label);
             if(JSON.stringify([...orderStatuses])!==previous)renderStatusChoices();
             const current=state(),active=[],history=[];
+            const routePlans=new Map(data.orders.filter(row=>row.route_plan).map(row=>[Number(row.route_id),row.route_plan]));
+            optimizedRoutePlans.clear();for(const [id,plan]of routePlans)optimizedRoutePlans.set(id,plan);
+            const routeErrors=new Map(data.orders.filter(row=>row.route_optimization_error).map(row=>[Number(row.route_id),row.route_optimization_error]));
             for(const row of data.orders){
                 const phase=row.courier_phase||({delivered:'completed',cancelled:'cancelled',in_transit:'in_transit'}[row.order_status])||'initiated';
-                const order={...serverOffer(row),id:'ORD-'+row.order_id,vehicleId:String(row.vehicle_id||''),vehicle:[row.vehicle_name,row.license_plate].filter(Boolean).join(' · '),statusUpdatedAt:String(row.status_updated_at||row.created_at).replace(' ','T'),orderStatus:row.order_status,rtoReason:row.rto_reason||'',rtoFee:row.rto_fee!==null?Number(row.rto_fee):null,actualWeight:row.actual_weight_kg!==null?Number(row.actual_weight_kg):null,routeId:row.route_id?Number(row.route_id):null,stopSequence:Number(row.stop_sequence||1),hasDeliveryCode:!!row.has_delivery_code};
+                const order={...serverOffer(row),id:'ORD-'+row.order_id,vehicleId:String(row.vehicle_id||''),vehicle:[row.vehicle_name,row.license_plate].filter(Boolean).join(' · '),statusUpdatedAt:String(row.status_updated_at||row.created_at).replace(' ','T'),orderStatus:row.order_status,rtoReason:row.rto_reason||'',rtoFee:row.rto_fee!==null?Number(row.rto_fee):null,actualWeight:row.actual_weight_kg!==null?Number(row.actual_weight_kg):null,routePlan:routePlans.has(Number(row.route_id))?{...routePlans.get(Number(row.route_id)),geometry:null}:null,routeOptimizationError:routeErrors.get(Number(row.route_id))||null,routeId:row.route_id?Number(row.route_id):null,stopSequence:Number(row.stop_sequence||1),hasDeliveryCode:!!row.has_delivery_code};
                 if(['completed','cancelled'].includes(phase))history.push({order,status:orderStatuses.get(phase),completedAt:order.statusUpdatedAt});
                 else active.push({order,phase});
             }
@@ -2018,7 +2089,7 @@ document.addEventListener('click', async event => {
         for(const offer of catalog()) {
             if(current.handled[offer.requestKey]||notifiedOfferKeys.has(offer.requestKey))continue;
             notifiedOfferKeys.add(offer.requestKey);
-            notify({type:'order',title:'New delivery offer',message:`${offer.origin} \u2192 ${offer.destination} | ${serviceName(offer)} | ${euros(offer.earnings)} | ${offer.offerId?'priority proposal: respond within 5 min':'open to all couriers'}`,target:'home'});
+            notify({type:'order',title:'New delivery offer',message:`${offer.origin} \u2192 ${offer.destination} | ${serviceName(offer)} | ${euros(offer.earnings)} | ${offer.offerId?'priority proposal: check the acceptance countdown':'open to all couriers'}`,target:'home'});
         }
     }
     window.addEventListener('cms:fleet-updated',render);

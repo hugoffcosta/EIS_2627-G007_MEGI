@@ -864,3 +864,15 @@ CREATE TABLE IF NOT EXISTS operating_cost (
 
 -- Staff approved by the admin start with the default password 123456 and must define their own at the first login.
 ALTER TABLE user ADD COLUMN IF NOT EXISTS must_change_password TINYINT(1) NOT NULL DEFAULT 0;
+
+-- Combined pickup/delivery route optimization (persistent stop order and road geometry).
+ALTER TABLE route MODIFY COLUMN distance_km DECIMAL(10,3) NULL;
+ALTER TABLE route ADD COLUMN IF NOT EXISTS optimization_json LONGTEXT NULL;
+ALTER TABLE route ADD COLUMN IF NOT EXISTS optimization_signature CHAR(64) NULL;
+ALTER TABLE route ADD COLUMN IF NOT EXISTS optimized_at DATETIME NULL;
+ALTER TABLE route_order ADD COLUMN IF NOT EXISTS pickup_order INT NULL;
+ALTER TABLE route_order ADD COLUMN IF NOT EXISTS delivery_order INT NULL;
+
+-- Configurable priority courier acceptance window (minutes).
+ALTER TABLE pricing_settings ADD COLUMN IF NOT EXISTS priority_offer_timeout_minutes INT NOT NULL DEFAULT 5;
+UPDATE pricing_settings SET priority_offer_timeout_minutes = 5 WHERE priority_offer_timeout_minutes IS NULL OR priority_offer_timeout_minutes < 1;

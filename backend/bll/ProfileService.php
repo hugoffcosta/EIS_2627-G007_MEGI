@@ -87,7 +87,7 @@ class ProfileService
             $profile[$key]=$value?:null;
         }
         $current=(string)($data['current_password']??'');$new=(string)($data['new_password']??'');$confirm=(string)($data['confirm_password']??'');
-        $changed=$current!==''||$new!==''||$confirm!=='';
+        $changed=$new!==''||$confirm!=='';
         if($changed){
             if(!password_verify($current,$user['password_hash']))throw new InvalidArgumentException('The current password is incorrect.');
             if(strlen($new)<8||$new!==$confirm||$new===$current)throw new InvalidArgumentException('New passwords must match, have at least 8 characters and differ from the current password.');

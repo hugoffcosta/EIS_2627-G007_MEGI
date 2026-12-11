@@ -143,7 +143,10 @@ try {
 } catch (PDOException $e) {
     error_log(sprintf('Auth API [%s] database error: %s', $action, $e->getMessage()));
     // Erro da base de dados (tem de vir antes de RuntimeException, porque é um tipo dela)
-    respond(500, ['ok' => false, 'error' => 'Database error. Check that MySQL is running.']);
+    $schemaError = in_array($e->errorInfo[1] ?? null, [1054, 1146], true);
+    respond(500, ['ok' => false, 'error' => $schemaError
+        ? 'The database schema is out of date. Please contact the administrator to apply the database migrations.'
+        : 'A database error occurred. Please try again or contact the administrator.']);
 } catch (InvalidArgumentException $e) {
     respond(400, ['ok' => false, 'error' => $e->getMessage()]);   // dados inválidos
 } catch (DomainException $e) {

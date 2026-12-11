@@ -34,6 +34,9 @@ class PricingService
             }
             $values[$key] = number_format($number, 2, '.', '');
         }
+        $timeout = filter_var($data['priority_offer_timeout_minutes'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 2147483647]]);
+        if ($timeout === false || is_bool($data['priority_offer_timeout_minutes'] ?? null)) throw new InvalidArgumentException('Priority acceptance time must be a positive whole number of minutes.');
+        $values['priority_offer_timeout_minutes'] = $timeout;
         $dal = new PricingDAL();
         Database::beginTransaction();
         try {
@@ -52,6 +55,7 @@ class PricingService
     {
         if (!$row) throw new RuntimeException('Pricing settings have not been configured.');
         foreach (['fee_base', 'rate_km', 'rate_kg', 'express_multiplier', 'platform_commission_percent'] as $key) $row[$key] = (float) $row[$key];
+        $row['priority_offer_timeout_minutes'] = max(1, (int) ($row['priority_offer_timeout_minutes'] ?? 5));
         $row['setting_id'] = (int) $row['setting_id'];
         return $row;
     }

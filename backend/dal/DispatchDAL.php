@@ -34,6 +34,15 @@ class DispatchDAL
         $this->db = Database::getConnection();
     }
 
+    /** Keep pending offers aligned with the configured priority window. */
+    public function refreshPriorityDeadline(int $minutes): void
+    {
+        $q = $this->db->prepare("UPDATE dispatch_offer d JOIN orders o ON o.order_id = d.order_id
+            SET d.expires_at = TIMESTAMPADD(MINUTE, ?, " . self::QUEUED_AT . ")
+            WHERE d.response = 'pending' AND o.order_status = 'paid'");
+        $q->execute([$minutes]);
+    }
+
     /** Propostas sem resposta cujo prazo acabou passam a 'expired'. */
     public function expireOverdue(string $now): void
     {
