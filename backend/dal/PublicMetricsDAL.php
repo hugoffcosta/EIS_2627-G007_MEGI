@@ -26,6 +26,20 @@ class PublicMetricsDAL
         $this->db = Database::getConnection();
     }
 
+    public function courierRatings(): array
+    {
+        return $this->db->query('SELECT COALESCE(ROUND(AVG(rev.score),1),0) AS averageCourierRating,COUNT(*) AS courierRatingCount FROM review rev JOIN courier_profile cp ON cp.courier_id=rev.courier_id')->fetch();
+    }
+
+    /** Latest submitted customer comments; no customer identity is published. */
+    public function recentReviews(): array
+    {
+        return $this->db->query("SELECT rev.comment FROM review rev
+            JOIN courier_profile cp ON cp.courier_id = rev.courier_id
+            WHERE rev.comment IS NOT NULL AND TRIM(rev.comment) <> ''
+            ORDER BY rev.created_at DESC, rev.review_id DESC LIMIT 3")->fetchAll(PDO::FETCH_COLUMN);
+    }
+
     public function totals(): array
     {
         return $this->db->query(

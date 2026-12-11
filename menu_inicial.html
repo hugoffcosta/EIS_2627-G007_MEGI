@@ -6,8 +6,8 @@
   <meta name="description" content="TrustPort — Trust in every move.">
   <meta name="theme-color" content="#083e43">
   <title>TrustPort | Trust in every move.</title>
-  <link rel="stylesheet" href="menu_inicial.css?v=20261211-drive-player-1">
-  <script src="menu_inicial.js?v=20261211-drive-player-1" defer></script>
+  <link rel="stylesheet" href="menu_inicial.css?v=20261211-latest-reviews-1">
+  <script src="menu_inicial.js?v=20261211-latest-reviews-1" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main" data-en="Skip to content" data-pt="Saltar para o conteúdo">Skip to content</a>
@@ -147,32 +147,20 @@
     <!-- 1. GRELHA DE KPIS COMERCIAIS (SEM ÍCONES, FOCO EXECUTIVO) -->
     <div class="dashboard-kpi-grid client-focus-grid">
 
-      <!-- KPI 1: LEAD TIME (EXPRESS VS STANDARD) -->
+      <!-- KPI 1: latest customer comments from MySQL. -->
       <div class="dashboard-kpi-card">
-        <span class="kpi-tag green-tag" data-en="LEAD TIME" data-pt="TEMPO DE ENTREGA (LEAD TIME)">TEMPO DE ENTREGA (LEAD TIME)</span>
-        <div class="lead-time-flex">
-          <div class="lead-time-col">
-            <span class="lead-type" data-en="Express" data-pt="Expresso">Expresso</span>
-            <span class="kpi-number">38 <small>min</small></span>
-            <p class="kpi-desc" data-en="Urban priority dispatch" data-pt="Distribuição urbana prioritária">Urban priority dispatch</p>
-          </div>
-          <div class="lead-divider"></div>
-          <div class="lead-time-col">
-            <span class="lead-type" data-en="Standard" data-pt="Standard">Standard</span>
-            <span class="kpi-number">2.4 <small>h</small></span>
-            <p class="kpi-desc" data-en="Consolidated regional route" data-pt="Rota regional consolidada">Consolidated regional route</p>
-          </div>
-        </div>
+        <span class="kpi-tag green-tag" data-en="LATEST CUSTOMER REVIEWS" data-pt="COMENTÁRIOS RECENTES DOS CLIENTES">LATEST CUSTOMER REVIEWS</span>
+        <div id="homepage-reviews" class="homepage-reviews" aria-live="polite">—</div>
       </div>
 
-      <!-- KPI 2: NET PROMOTER SCORE (NPS) -->
+      <!-- KPI 2: live customer ratings across all couriers. -->
       <div class="dashboard-kpi-card">
-        <span class="kpi-tag blue-tag" data-en="SATISFACTION (NPS)" data-pt="SATISFAÇÃO (NPS)">SATISFAÇÃO (NPS)</span>
+        <span class="kpi-tag blue-tag" data-en="COURIER RATINGS" data-pt="AVALIAÇÕES DOS ESTAFETAS">COURIER RATINGS</span>
         <div class="kpi-value-group">
-          <span class="kpi-number">+74</span>
+          <span class="kpi-number" data-metric="averageCourierRating">—</span>
         </div>
-        <h4 data-en="Net Promoter Score" data-pt="Net Promoter Score">Net Promoter Score</h4>
-        <p class="kpi-desc" data-en="Excellence evaluated by active B2B clients" data-pt="Excelência avaliada por clientes B2B ativos">Excellence evaluated by active B2B clients</p>
+        <h4 data-en="Average Courier Rating / 5" data-pt="Avaliação média dos estafetas / 5">Average Courier Rating / 5</h4>
+        <p class="kpi-desc" data-en="Based on customer reviews of all couriers" data-pt="Com base nas avaliações dos clientes a todos os estafetas">Based on customer reviews of all couriers</p>
       </div>
 
     </div>
@@ -250,7 +238,7 @@
 
     <label for="join-notes" class="full-width">
       <span data-pt="Observações / Área de interesse" data-en="Observations / Area of interest">Observações / Área de interesse</span>
-      <textarea id="join-notes" name="notes" rows="4" maxlength="2000" placeholder="Ex.: Motorista, Logística, Apoio ao Cliente, Tecnologia..."></textarea>
+      <textarea id="join-notes" name="notes" rows="4" maxlength="2000" placeholder="Ex.: Schedule restrictions; Area of interest...; Location preferences..."></textarea>
     </label>
 
     <button class="pill-button" type="submit">

@@ -171,39 +171,6 @@ function filterEmployees() {
 }
 
 // --- GESTÃO E APROVAÇÃO DE STAFF PENDENTE ---
-let pendingStaffCount = 2;
-
-function approveStaff(rowId, name) {
-    if (confirm(`Are you sure you want to APPROVE the registration of "${name}"?`)) {
-        removeStaffRow(rowId);
-        alert(`Staff member "${name}" was approved successfully!`);
-    }
-}
-
-function rejectStaff(rowId, name) {
-    if (confirm(`Are you sure you want to REJECT the registration of "${name}"?`)) {
-        removeStaffRow(rowId);
-        alert(`The registration of "${name}" was rejected.`);
-    }
-}
-
-function removeStaffRow(rowId) {
-    const row = document.getElementById(`staff-row-${rowId}`);
-    if (row) {
-        row.remove();
-        pendingStaffCount--;
-        
-        const badge = document.getElementById('pending-count');
-        if (badge) badge.innerText = pendingStaffCount;
-        
-        if (pendingStaffCount === 0) {
-            if (badge) badge.style.display = 'none';
-            document.getElementById('staff-table').style.display = 'none';
-            document.getElementById('no-staff-msg').style.display = 'block';
-        }
-    }
-}
-
 // --- VALIDAÇÃO E COMUNICADO DE GUARDAR FUNCIONÁRIO ---
 async function validateAndSubmitEmployee(event) {
     event.preventDefault();
@@ -502,13 +469,8 @@ window.addEventListener('focus',window.refreshAdminDashboard);document.addEventL
             });
             const result = await response.json();
             if (!response.ok || !result.ok) { alert(result.error || 'The operation failed.'); return; }
-            alert(staffAction === 'approve'
-                ? `Staff member "${name}" was approved successfully!`
-                : `The registration of "${name}" was rejected.`);
-            if(staffAction==='approve'){
-                alert('Initial login password: '+result.default_password+'\nAt the first login the staff member is required to set a new password before using the panel.');
-                alert('Access credentials have been sent to '+result.email+'.');
-            }
+            if(staffAction==='approve')window.showStaffCredentials(result);
+            else alert(`The registration of "${name}" was rejected.`);
             loadStaff();window.refreshActiveStaff?.();window.refreshAdminDashboard?.();
         } catch (error) {
             alert('Could not reach the server. Check that Apache and MySQL are running in XAMPP.');
@@ -792,4 +754,24 @@ window.addEventListener('focus',window.refreshAdminDashboard);document.addEventL
         finally{submit.disabled=false;}
     });
     if(location.hash==='#data-transfer')switchTab(null,'data-transfer');
+})();
+
+// One-time approval credentials are held only in this dialog, never in browser storage.
+(() => {
+    const dialog=document.getElementById('staff-credentials-dialog');if(!dialog)return;
+    const fields=['name','personal','email','password'];
+    const field=key=>document.getElementById('staff-credentials-'+key);
+    const pending=[];
+    window.showStaffCredentials=result=>{
+        if(dialog.open){pending.push(result);return;}
+        field('name').textContent=result.name;field('personal').textContent=result.personal_email;
+        field('email').textContent=result.corporate_email;field('password').textContent=result.provisional_password;
+        field('feedback').textContent='';if(!dialog.open)dialog.showModal();
+    };
+    field('close').addEventListener('click',()=>dialog.close());
+    dialog.addEventListener('close',()=>{for(const key of fields)field(key).textContent='';field('feedback').textContent='';if(pending.length)window.showStaffCredentials(pending.shift());});
+    field('copy').addEventListener('click',async()=>{
+        try{await navigator.clipboard.writeText('Corporate Email: '+field('email').textContent+'\nProvisional Password: '+field('password').textContent);field('feedback').textContent='Credentials copied.';}
+        catch{field('feedback').textContent='Select and copy the credentials above.';}
+    });
 })();

@@ -1016,3 +1016,7 @@ html.home-page { font-family: "Segoe UI", Arial, sans-serif; }
 :where(html.home-page) .fleet-type-list b { color: var(--petrol); font-size: 20px; font-variant-numeric: tabular-nums; }
 :where(html.home-page) .fleet-type-list .fleet-type-empty { grid-column: 1 / -1; }
 @media(max-width:900px) and (min-width:601px) { :where(html.home-page) .metrics-list { grid-template-columns: repeat(2,1fr); } }
+
+/* Customer comments retain the existing KPI card palette and typography. */
+:where(html.home-page) .homepage-reviews { display: grid; gap: 12px; margin-top: 20px; }
+:where(html.home-page) .homepage-reviews blockquote { margin: 0; padding: 0 0 0 14px; border-left: 3px solid var(--primary, #108b74); font-size: 15px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }

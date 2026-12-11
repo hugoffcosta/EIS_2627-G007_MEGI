@@ -16,6 +16,10 @@ header('Cache-Control: no-store');
 $action = $_GET['action'] ?? '';
 
 try {
+    if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'location') {
+        $data=json_decode(file_get_contents('php://input'),true);if(!is_array($data))throw new InvalidArgumentException('Invalid location.');
+        (new DispatchService())->saveLocation($data);echo json_encode(['ok'=>true]);exit;
+    }
     if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'decline') {
         $data = json_decode(file_get_contents('php://input'), true) ?? [];
         (new DispatchService())->decline((int) ($data['order_id'] ?? 0));
@@ -24,6 +28,8 @@ try {
     }
     http_response_code(404);
     echo json_encode(['ok' => false, 'error' => 'Endpoint not found.']);
+} catch (InvalidArgumentException $e) {
+    http_response_code(400);echo json_encode(['ok'=>false,'error'=>$e->getMessage()]);
 } catch (DomainException $e) {
     http_response_code(409);
     echo json_encode(['ok' => false, 'error' => $e->getMessage()]);

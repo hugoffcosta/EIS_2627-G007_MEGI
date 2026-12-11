@@ -31,7 +31,7 @@ class FleetService
                 'company_id' => $courier['company_id'], 'company_name' => $courier['company_name'],
                 'nif' => $courier['nif'], 'iban' => $courier['iban'],
                 'email' => $courier['email'], 'phone' => $courier['phone'], 'address' => $courier['address'],
-                'status' => $status, 'vehicles' => array_values($vehicles), 'work_mode' => $courier['work_mode']];
+                'rating'=>(float)$courier['rating'],'rating_count'=>(int)$courier['rating_count'], 'status' => $status, 'vehicles' => array_values($vehicles), 'work_mode' => $courier['work_mode']];
         }
         $companyRows = [];
         foreach ($data['companies'] as $company) {

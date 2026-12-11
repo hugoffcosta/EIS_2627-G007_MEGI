@@ -1024,6 +1024,11 @@ footer {
 
 .dept-header h3 {
     font-size: 1rem;
+    line-height: 1.4;
+    min-height: 2.8em;
+    display: flex;
+    align-items: center;
+    justify-content: center;
     margin: 0 0 2px;
 }
 
@@ -1241,3 +1246,14 @@ footer {
 .chat-footer input{flex:1 1 0;width:0;min-width:0;height:52px;box-sizing:border-box;margin:0}
 .chat-footer button[type="submit"]{flex:0 0 auto;width:auto;min-width:108px;height:52px;box-sizing:border-box;margin:0;padding:0 24px;white-space:nowrap}
 @media(max-width:480px){.chat-footer{gap:8px;padding:12px}.chat-footer button[type="submit"]{min-width:84px;padding:0 14px}}
+
+/* Approval confirmation follows the existing Admin card and button palette. */
+#staff-credentials-dialog{width:min(540px,calc(100% - 32px));border:1px solid var(--line);border-radius:20px;padding:2rem;color:var(--ink);background:var(--white);box-shadow:0 12px 40px #083e4326}
+#staff-credentials-dialog::backdrop{background:#083e4380}
+#staff-credentials-dialog h2{color:var(--petrol);margin:0 0 1rem}
+#staff-credentials-dialog p{line-height:1.5}
+#staff-credentials-dialog .staff-credentials-details{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:1rem}
+#staff-credentials-dialog .staff-credentials-details div+div{margin-top:1rem}
+#staff-credentials-dialog dt{font-size:.85rem;color:var(--green);font-weight:600}
+#staff-credentials-dialog dd{margin:4px 0 0;overflow-wrap:anywhere;user-select:text;font-weight:600}
+#staff-credentials-dialog .form-actions{display:flex;justify-content:flex-end;gap:12px;flex-wrap:wrap}

@@ -138,8 +138,10 @@ class OrderService
     {
         $session = AuthService::requireRole('courier');
         $rows = $this->orders->findByCourier((int) $session['courier_id']);
+        $scheduled=array_fill_keys($this->orders->findScheduledOrderIds((int)$session['courier_id']),true);
         foreach ($rows as &$row) {
             $id = (int) $row['order_id'];
+            $row['schedule_eligible']=isset($scheduled[$id]);
             $row += $this->orders->findMetadata($id);
             // WP5: o estafeta só sabe que a encomenda tem código; o código em si é do destinatário
             $row['has_delivery_code'] = !empty($row['delivery_code']);
@@ -194,7 +196,8 @@ class OrderService
                 'rating' => $row['score'] === null ? null : (int) $row['score'],
             ];
         }
-        return ['deliveries' => $deliveries];
+        require_once __DIR__.'/../dal/RatingDAL.php';
+        return ['deliveries' => $deliveries,'rating_summary'=>(new RatingDAL())->summary((int)$session['courier_id'])];
     }
 
     public function staffClientPayments(): array
@@ -463,7 +466,7 @@ class OrderService
             if (($metadata['payment_status'] ?? '') !== 'approved') {
                 throw new DomainException('This order has not been paid.');
             }
-            // WP3: nos primeiros 5 minutos só o estafeta mais próximo (com a proposta) a pode aceitar; depois, qualquer um
+            // Only the courier holding the current, unexpired priority offer can accept.
             require_once __DIR__ . '/DispatchService.php';
             (new DispatchService())->acceptOffer($orderId, $courierId, $order['service_type']);
             $vehicle = $this->orders->lockVehicle($vehicleId);
@@ -516,9 +519,10 @@ class OrderService
             if ($phase !== 'cancelled' && $ranks[$phase] < ($ranks[$order['courier_phase'] ?? 'initiated'] ?? 0)) {
                 throw new DomainException('The order cannot return to an earlier status.');
             }
-            if ($phase === 'completed' && $order['service_type'] === 'standard'
-                && $order['expected_delivery_time'] > $this->courierNow()) {
-                throw new DomainException('Standard delivery cannot be completed before the earliest delivery time.');
+            // Both recipient and pickup-point PODs use this single completion gate.
+            if ($phase === 'completed' && $order['service_type'] === 'standard') {
+                if (empty($order['expected_delivery_time'])) throw new DomainException('A valid expected delivery time is required.');
+                if ($order['expected_delivery_time'] > $this->courierNow()) throw new DomainException('Standard delivery cannot be completed before the earliest delivery time.');
             }
             $at = $this->courierNow();
             if ($phase === 'completed') {
@@ -914,6 +918,9 @@ class OrderService
                 Database::rollBack();
                 throw $e;
             }
+            // Start the same priority queue for both regimes after payment commits.
+            require_once __DIR__.'/DispatchService.php';
+            try{(new DispatchService())->run();}catch(Throwable $e){error_log('Dispatch after payment: '.$e->getMessage());}
             return ['order_id' => $orderId, 'result' => 'approved'];
         }
 
@@ -999,6 +1006,7 @@ class OrderService
             $orders[] = [
                 'offer_id'               => $offer['offer_id'],
                 'seconds_left'           => $offer['seconds_left'],
+                'offer_expires_at' => $offer['expires_at'] ?? null,
                 'offer_distance_km'      => $offer['distance_km'] !== null ? (float) $offer['distance_km'] : null,
                 'open_to_all'            => $offer['open_to_all'],
                 'order_id'               => (int) $row['order_id'],

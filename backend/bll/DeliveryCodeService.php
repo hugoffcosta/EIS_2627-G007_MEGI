@@ -39,17 +39,17 @@ class DeliveryCodeService
 
     /**
      * Chamado dentro da transação de OrderService::updateStatus() ao completar a entrega.
-     * $order é a linha de orders bloqueada. Entregas num ponto de recolha não têm o destinatário presente,
-     * por isso aí o código não é pedido (fica a assinatura do responsável do ponto).
+     * $order is the locked orders row. The same code validation applies to
+     * recipient delivery and delivery to a pickup point.
      */
     public function verify(array $order, string $code, bool $pickupPoint, string $at): void
     {
         $expected = $order['delivery_code'] ?? null;
-        if ($expected === null || $expected === '' || $pickupPoint) {
+        if ($expected === null || $expected === '') {
             return;   // encomendas aceites antes do WP5 não têm código
         }
-        $code = preg_replace('/\D/', '', $code);
-        if ($code === '') {
+        $code = trim($code);
+        if (!preg_match('/^[0-9]{6}$/D', $code)) {
             throw new InvalidArgumentException('Enter the 6-digit delivery code given by the recipient.');
         }
         if (!hash_equals((string) $expected, $code)) {

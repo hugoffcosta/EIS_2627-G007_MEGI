@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>TrustPort CMS — Administration Panel</title>
-    <link rel="stylesheet" href="styles_admin(marta).css?v=20261211-chat-composer-1">
+    <link rel="stylesheet" href="styles_admin(marta).css?v=20261211-staff-credentials-1">
     <!-- FontAwesome para ícones da interface -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
@@ -230,30 +230,7 @@
                                     <th>Actions</th>
                                 </tr>
                             </thead>
-                            <tbody>
-                                <tr id="staff-row-1">
-                                    <td>Ana Rodrigues</td>
-                                    <td>ana.rodrigues@trustport.pt</td>
-                                    <td>234567890</td>
-                                    <td>2026-10-18</td>
-                                    <td><span class="badge-status pending">Pending</span></td>
-                                    <td>
-                                        <button class="btn-action approve" onclick="approveStaff(1, 'Ana Rodrigues')"><i class="fa-solid fa-check"></i> Approve</button>
-                                        <button class="btn-action reject" onclick="rejectStaff(1, 'Ana Rodrigues')"><i class="fa-solid fa-xmark"></i> Reject</button>
-                                    </td>
-                                </tr>
-                                <tr id="staff-row-2">
-                                    <td>Carlos Melo</td>
-                                    <td>carlos.melo@trustport.pt</td>
-                                    <td>298765432</td>
-                                    <td>2026-10-20</td>
-                                    <td><span class="badge-status pending">Pending</span></td>
-                                    <td>
-                                        <button class="btn-action approve" onclick="approveStaff(2, 'Carlos Melo')"><i class="fa-solid fa-check"></i> Approve</button>
-                                        <button class="btn-action reject" onclick="rejectStaff(2, 'Carlos Melo')"><i class="fa-solid fa-xmark"></i> Reject</button>
-                                    </td>
-                                </tr>
-                            </tbody>
+                            <tbody><tr><td colspan="6">Loading staff applications...</td></tr></tbody>
                         </table>
                     </div>
                     <div id="no-staff-msg" class="empty-state" style="display: none;">
@@ -627,6 +604,19 @@
         </div>
     </footer>
 
-    <script src="admin.js?v=20261211-contact-photos-1"></script>
+    <dialog id="staff-credentials-dialog" aria-labelledby="staff-credentials-title">
+        <h2 id="staff-credentials-title">Staff approved</h2>
+        <p><strong id="staff-credentials-name"></strong> can now sign in with these corporate credentials.</p>
+        <dl class="staff-credentials-details">
+            <div><dt>Personal email</dt><dd id="staff-credentials-personal"></dd></div>
+            <div><dt>Corporate Email</dt><dd id="staff-credentials-email"></dd></div>
+            <div><dt>Provisional Password</dt><dd id="staff-credentials-password"></dd></div>
+        </dl>
+        <p>The password is shown only in this approval confirmation. Share it securely with the staff member. They can change it in My Profile using the provisional password as their current password.</p>
+        <p id="staff-credentials-feedback" role="status" aria-live="polite"></p>
+        <div class="form-actions"><button type="button" class="btn-secondary-profile" id="staff-credentials-copy">Copy credentials</button><button type="button" class="btn-submit" id="staff-credentials-close">Done</button></div>
+    </dialog>
+
+    <script src="admin.js?v=20261211-staff-credentials-1"></script>
 </body>
 </html>

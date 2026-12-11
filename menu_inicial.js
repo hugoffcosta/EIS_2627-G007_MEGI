@@ -362,6 +362,7 @@ const navigation = document.querySelector('#main-navigation');
 let language = document.documentElement.lang === 'pt' ? 'pt' : 'en';
 let homepageMetrics = null;
 let homepageFleet = [];
+let homepageReviews = [];
 let homepageMetricsLoading = false;
 function setLanguage(value) {
   language = value;
@@ -647,12 +648,30 @@ contactForm.addEventListener('submit', async event => {
 setLanguage(document.documentElement.lang);
 
 
+function renderHomepageReviews() {
+  const list = document.getElementById('homepage-reviews');
+  if (!list) return;
+  if (!homepageReviews.length) {
+    list.textContent = homepageMetrics
+      ? (language === 'pt' ? 'Ainda não existem comentários de clientes.' : 'No customer comments yet.')
+      : '—';
+    return;
+  }
+  list.replaceChildren(...homepageReviews.slice(0, 3).map(comment => {
+    const review = document.createElement('blockquote');
+    review.textContent = comment;
+    return review;
+  }));
+}
+
 function renderHomepageMetrics() {
   const formatter = new Intl.NumberFormat(language === 'pt' ? 'pt-PT' : 'en-GB');
   document.querySelectorAll('[data-metric]').forEach(element => {
+    if(element.dataset.metric==='averageCourierRating'){element.textContent=homepageMetrics&&homepageMetrics.courierRatingCount>0?new Intl.NumberFormat(language==='pt'?'pt-PT':'en-GB',{minimumFractionDigits:1,maximumFractionDigits:1}).format(homepageMetrics.averageCourierRating):'\u2014';return;}
     element.textContent = homepageMetrics ? formatter.format(homepageMetrics[element.dataset.metric]) : '—';
   });
   renderHomepageFleet(formatter);
+  renderHomepageReviews();
 }
 
 // Sprint 2: estafetas e veículos aprovados por tipo de veículo (dados agregados, sem login)
@@ -690,8 +709,9 @@ async function loadHomepageMetrics() {
   try {
     const response=await fetch('backend/api/homepage_metrics.php',{cache:'no-store'}),data=await response.json();
     if(!response.ok||!data.ok||!data.metrics||!['completedDeliveries','approvedCarriers','registeredClients','routesToday'].every(key=>Number.isSafeInteger(data.metrics[key])&&data.metrics[key]>=0))throw Error('Statistics unavailable');
-    homepageMetrics=data.metrics;homepageFleet=Array.isArray(data.fleet)?data.fleet.filter(row=>typeof row.type==='string'&&Number.isSafeInteger(row.vehicles)&&Number.isSafeInteger(row.couriers)):[];
-  } catch(error) { homepageMetrics=null;homepageFleet=[]; }
+    homepageReviews=Array.isArray(data.reviews)?data.reviews.filter(comment=>typeof comment==='string'&&comment.trim()).slice(0,3):[];
+    homepageMetrics=data.metrics;homepageFleet=Array.isArray(data.fleet)?data.fleet.filter(row=>typeof row.type==='string'&&row.type.trim().toLowerCase()!=='bicycle'&&Number.isSafeInteger(row.vehicles)&&Number.isSafeInteger(row.couriers)):[];
+  } catch(error) { homepageMetrics=null;homepageFleet=[];homepageReviews=[]; }
   finally {homepageMetricsLoading=false;renderHomepageMetrics();}
 }
 loadHomepageMetrics();setInterval(loadHomepageMetrics,5000);

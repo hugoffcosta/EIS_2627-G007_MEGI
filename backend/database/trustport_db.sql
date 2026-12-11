@@ -916,3 +916,40 @@ CREATE TABLE IF NOT EXISTS internal_message (
     FOREIGN KEY (sender_user_id) REFERENCES user(user_id),
     FOREIGN KEY (recipient_user_id) REFERENCES user(user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Institutional issuer used by dynamically generated customer invoices.
+CREATE TABLE IF NOT EXISTS invoice_issuer (
+ issuer_id TINYINT UNSIGNED PRIMARY KEY,
+ legal_name VARCHAR(150) NOT NULL,
+ address VARCHAR(255) NULL,
+ nif VARCHAR(20) NULL,
+ support_email VARCHAR(150) NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+INSERT IGNORE INTO invoice_issuer (issuer_id,legal_name,address,nif,support_email)
+VALUES (1,'TrustPort Logistics','Faculty of Engineering of UPorto','901901901','geral@trustport.pt');
+
+-- Persistent customer reviews: one review per order (existing UNIQUE order_id).
+ALTER TABLE review ADD COLUMN IF NOT EXISTS courier_id INT NULL;
+ALTER TABLE review ADD COLUMN IF NOT EXISTS client_id INT NULL;
+ALTER TABLE review ADD COLUMN IF NOT EXISTS updated_at DATETIME NULL;
+CREATE INDEX IF NOT EXISTS idx_review_courier ON review(courier_id);
+UPDATE review rev JOIN orders o ON o.order_id=rev.order_id
+LEFT JOIN route r ON r.route_id=(SELECT MAX(ro.route_id) FROM route_order ro JOIN route done ON done.route_id=ro.route_id WHERE ro.order_id=o.order_id AND done.route_status<>'cancelled')
+SET rev.client_id=COALESCE(rev.client_id,o.client_id),rev.courier_id=COALESCE(rev.courier_id,r.courier_id)
+WHERE rev.client_id IS NULL OR rev.courier_id IS NULL;
+
+-- Real dispatch location; optional base coordinates remain unset until provided.
+ALTER TABLE courier_profile ADD COLUMN IF NOT EXISTS current_lat DECIMAL(9,6) NULL;
+ALTER TABLE courier_profile ADD COLUMN IF NOT EXISTS current_long DECIMAL(9,6) NULL;
+ALTER TABLE courier_profile ADD COLUMN IF NOT EXISTS location_updated_at DATETIME NULL;
+ALTER TABLE courier_profile ADD COLUMN IF NOT EXISTS base_lat DECIMAL(9,6) NULL;
+ALTER TABLE courier_profile ADD COLUMN IF NOT EXISTS base_long DECIMAL(9,6) NULL;
+
+-- Preserve the original applicant contact when approval issues a corporate login.
+ALTER TABLE staff_profile ADD COLUMN IF NOT EXISTS personal_email VARCHAR(255) NULL;
+UPDATE staff_profile sp JOIN user u ON u.user_id=sp.user_id
+SET sp.personal_email=u.email
+WHERE sp.personal_email IS NULL AND u.email NOT LIKE '%@trustport.pt';
+
+-- Staff may change provisional credentials voluntarily through My Profile.
+UPDATE user SET must_change_password=0 WHERE role='staff';

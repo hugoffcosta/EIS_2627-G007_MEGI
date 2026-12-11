@@ -32,6 +32,8 @@ class AuthService
         if (session_status() === PHP_SESSION_NONE) {
             session_start();
         }
+        // Staff password changes are optional and handled through My Profile.
+        if(($_SESSION['role']??'')==='staff')unset($_SESSION['must_change_password']);
     }
 
     /**
@@ -151,10 +153,6 @@ class AuthService
                 }
                 $this->checkApproval($profile['approval_status'], 'the administrator');
                 $extra = ['staff_id' => (int) $profile['staff_id']];
-                // Approved with the default password: a new password is mandatory before using the panel
-                if ($this->users->mustChangePassword($userId)) {
-                    $extra['must_change_password'] = true;
-                }
                 break;
 
             case 'admin':

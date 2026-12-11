@@ -66,12 +66,14 @@ class ProfileService
         [$role,$id]=$this->identity();$user=$this->load($role,$id);
         $common=[];
         foreach(['name','email','phone','nif'] as $key)$common[$key]=trim((string)($data[$key]??$user[$key]??''));
+        // Empty Staff identity inputs mean keep the stored login/name; contact fields may be cleared.
+        if($role==='staff')foreach(['name','email'] as $key)if($common[$key]==='')$common[$key]=(string)$user[$key];
         $common['email']=strtolower($common['email']);
         if(mb_strlen($common['name'])<2||mb_strlen($common['name'])>($role==='company'?150:100))throw new InvalidArgumentException('Enter a name between 2 and 100 characters.');
         if(!filter_var($common['email'],FILTER_VALIDATE_EMAIL)||strlen($common['email'])>100)throw new InvalidArgumentException('Enter a valid email address.');
         $common['phone']=preg_replace('/[ ()-]/','',$common['phone']);
         if(str_starts_with($common['phone'],'+351'))$common['phone']=substr($common['phone'],4);
-        if(!preg_match('/^[29][0-9]{8}$/',$common['phone']))throw new InvalidArgumentException('Enter a Portuguese phone number with 9 digits.');
+        if(($role!=='staff'||$common['phone']!=='')&&!preg_match('/^[29][0-9]{8}$/',$common['phone']))throw new InvalidArgumentException('Enter a Portuguese phone number with 9 digits.');
         if($common['nif']!==''&&!preg_match('/^[0-9]{9}$/',$common['nif']))throw new InvalidArgumentException('NIF must contain 9 digits.');
         if(in_array($role,['courier','company'],true)&&$common['nif']==='')throw new InvalidArgumentException('NIF is required.');
         foreach(['email','nif'] as $key)if($common[$key]!==''&&$this->profiles->used($role,$key,$common[$key],$id))throw new DomainException(ucfirst($key).' is already used by another account.');

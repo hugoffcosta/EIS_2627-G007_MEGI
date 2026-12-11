@@ -112,7 +112,7 @@ class CompanyDAL
         $q=$this->db->prepare("SELECT cp.courier_id,cp.user_id,cp.is_available,cp.removed_at,cp.approval_status,u.name,u.email,u.phone,u.closed_at,
             (SELECT wp.regime_type FROM work_preference wp WHERE wp.courier_id=cp.courier_id AND wp.month=MONTH(CURRENT_DATE()) AND wp.year=YEAR(CURRENT_DATE()) ORDER BY wp.preference_id DESC LIMIT 1) AS regime_type,
             (SELECT COUNT(*) FROM route r JOIN route_order ro ON ro.route_id=r.route_id JOIN orders o ON o.order_id=ro.order_id WHERE r.courier_id=cp.courier_id AND o.order_status='delivered') AS deliveries,
-            (SELECT AVG(rev.score) FROM review rev JOIN route_order ro ON ro.order_id=rev.order_id JOIN route r ON r.route_id=ro.route_id WHERE r.courier_id=cp.courier_id) AS rating
+            (SELECT ROUND(AVG(rev.score),2) FROM review rev WHERE rev.courier_id=cp.courier_id) AS rating
             FROM courier_profile cp JOIN user u ON u.user_id=cp.user_id WHERE cp.company_id=? ORDER BY u.name");$q->execute([$companyId]);$couriers=$q->fetchAll();
         $q=$this->db->prepare("SELECT o.order_id,o.order_status,o.courier_phase,o.service_type,o.pickup_address,o.dropoff_address,o.expected_delivery_time,o.created_at,o.distance_km,o.notes,r.courier_id,r.route_status,rv.vehicle_id,u.name AS client_name,
             (SELECT GROUP_CONCAT(CONCAT(op.quantity,'x ',p.description) SEPARATOR ', ') FROM order_product op JOIN product p ON p.product_id=op.product_id WHERE op.order_id=o.order_id) AS cargo

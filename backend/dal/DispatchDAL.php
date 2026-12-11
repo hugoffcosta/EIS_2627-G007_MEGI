@@ -1,21 +1,12 @@
 <?php
-/**
- * Camada de Acesso a Dados (DAL) - WP3: fila de despacho (tabela dispatch_offer).
- *
- * Só SQL. As regras (5 minutos de prioridade ao estafeta mais próximo, depois aberto a todos)
- * estão em DispatchService.
- *
- * A janela de uma encomenda começa quando o cliente a cria (orders.created_at), ou quando o staff
- * a devolve à fila depois de um SOS. Só entra na fila depois de paga (WP1), por isso um pagamento
- * feito mais tarde gasta parte dos 5 minutos de prioridade.
- */
+/** SQL for one proximity priority window, followed by the eligible courier pool. */
 
 require_once __DIR__ . '/Database.php';
 
 class DispatchDAL
 {
-    /** Início da janela: criação da encomenda (ou regresso à fila depois de um SOS). */
-    private const QUEUED_AT = "GREATEST(o.created_at, COALESCE(o.status_updated_at, o.created_at))";
+    /** Queue epoch: payment approval or a later return to dispatch after SOS. */
+    private const QUEUED_AT = "GREATEST(o.created_at, pay.paid_at, COALESCE(o.status_updated_at, o.created_at))";
 
     /** Pagamento da encomenda aprovado (o primeiro). */
     private const PAID_JOIN = "JOIN (SELECT order_id, MIN(paid_at) AS paid_at FROM payment
@@ -35,12 +26,14 @@ class DispatchDAL
     }
 
     /** Keep pending offers aligned with the configured priority window. */
-    public function refreshPriorityDeadline(int $minutes): void
+    public function refreshPriorityDeadline(int $minutes, ?int $orderId = null): void
     {
         $q = $this->db->prepare("UPDATE dispatch_offer d JOIN orders o ON o.order_id = d.order_id
-            SET d.expires_at = TIMESTAMPADD(MINUTE, ?, " . self::QUEUED_AT . ")
-            WHERE d.response = 'pending' AND o.order_status = 'paid'");
-        $q->execute([$minutes]);
+            SET d.expires_at = TIMESTAMPADD(MINUTE, ?, d.offered_at)
+            WHERE d.response IN ('pending','declined') AND o.order_status = 'paid'
+            AND d.expires_at > ?".($orderId!==null?' AND d.order_id=?':''));
+        $at=(new DateTimeImmutable('now',new DateTimeZone('Europe/Lisbon')))->format('Y-m-d H:i:s');
+        $q->execute($orderId!==null?[$minutes,$at,$orderId]:[$minutes,$at]);
     }
 
     /** Propostas sem resposta cujo prazo acabou passam a 'expired'. */
@@ -59,9 +52,12 @@ class DispatchDAL
         $this->db->prepare(
             "UPDATE dispatch_offer d
              JOIN courier_profile cp ON cp.courier_id = d.courier_id
+             JOIN user u ON u.user_id=cp.user_id LEFT JOIN company c ON c.company_id=cp.company_id
              SET d.response = 'expired', d.responded_at = ?
              WHERE d.response = 'pending'
-               AND (cp.is_available = 0 OR cp.blocked_at IS NOT NULL OR cp.removed_at IS NOT NULL OR cp.closed_at IS NOT NULL)"
+               AND (cp.is_available = 0 OR cp.blocked_at IS NOT NULL OR cp.removed_at IS NOT NULL OR cp.closed_at IS NOT NULL
+                    OR cp.approval_status<>'approved' OR u.account_status<>'active' OR u.closed_at IS NOT NULL OR u.blocked_at IS NOT NULL
+                    OR (cp.company_id IS NOT NULL AND (c.approval_status<>'approved' OR c.account_status<>'active' OR c.closed_at IS NOT NULL OR c.blocked_at IS NOT NULL)))"
         )->execute([$now]);
 
         $this->db->prepare(
@@ -72,45 +68,19 @@ class DispatchDAL
         )->execute([$now]);
     }
 
-    /** Encomendas pagas ainda dentro da janela de prioridade e sem proposta em curso. */
-    public function findOrdersInPriorityWindow(string $windowStart): array
+    /** Paid orders which have not received their initial priority offer in this dispatch cycle. */
+    public function findQueuedOrders(): array
     {
         $q = $this->db->prepare(
             "SELECT o.order_id, o.origin_lat, o.origin_long, o.service_type, " . self::QUEUED_AT . " AS queued_at,
                     COALESCE(t.weight, 0) AS total_weight_kg, COALESCE(t.volume, 0) AS total_volume_m3
              FROM orders o " . self::PAID_JOIN . " " . self::TOTALS_JOIN . "
              WHERE o.order_status = 'paid'
-               AND " . self::QUEUED_AT . " > ?
-               AND NOT EXISTS (SELECT 1 FROM dispatch_offer d WHERE d.order_id = o.order_id AND d.response = 'pending')
+               AND NOT EXISTS (SELECT 1 FROM dispatch_offer d WHERE d.order_id = o.order_id AND d.offered_at >= " . self::QUEUED_AT . ")
              ORDER BY queued_at, o.order_id"
         );
-        $q->execute([$windowStart]);
+        $q->execute();
         return $q->fetchAll();
-    }
-
-    /** Encomendas pagas cuja janela de prioridade já acabou: abertas a todos os estafetas. */
-    public function findOpenOrders(string $windowStart): array
-    {
-        $q = $this->db->prepare(
-            "SELECT o.order_id, o.service_type, " . self::QUEUED_AT . " AS queued_at,
-                    COALESCE(t.weight, 0) AS total_weight_kg, COALESCE(t.volume, 0) AS total_volume_m3
-             FROM orders o " . self::PAID_JOIN . " " . self::TOTALS_JOIN . "
-             WHERE o.order_status = 'paid' AND " . self::QUEUED_AT . " <= ?
-             ORDER BY queued_at, o.order_id"
-        );
-        $q->execute([$windowStart]);
-        return $q->fetchAll();
-    }
-
-    /** A encomenda já está aberta a todos (janela acabou)? */
-    public function isOpenToAll(int $orderId, string $windowStart): bool
-    {
-        $q = $this->db->prepare(
-            "SELECT 1 FROM orders o " . self::PAID_JOIN . "
-             WHERE o.order_id = ? AND o.order_status = 'paid' AND " . self::QUEUED_AT . " <= ?"
-        );
-        $q->execute([$orderId, $windowStart]);
-        return (bool) $q->fetchColumn();
     }
 
     /** Bloqueia a encomenda e confirma que continua paga e sem proposta em curso. */
@@ -120,9 +90,10 @@ class DispatchDAL
         $q->execute([$orderId]);
         if ($q->fetchColumn() !== 'paid') return false;
 
-        $q = $this->db->prepare("SELECT 1 FROM dispatch_offer WHERE order_id = ? AND response = 'pending'");
-        $q->execute([$orderId]);
-        return !$q->fetchColumn();
+        $q=$this->db->prepare("SELECT 1 FROM orders o ".self::PAID_JOIN."
+            JOIN dispatch_offer d ON d.order_id=o.order_id
+            WHERE o.order_id=? AND d.offered_at >= ".self::QUEUED_AT." LIMIT 1");
+        $q->execute([$orderId]);return !$q->fetchColumn();
     }
 
     /** Condições comuns a qualquer estafeta que pode receber encomendas deste regime no mês. */
@@ -132,16 +103,17 @@ class DispatchDAL
                AND (cp.company_id IS NULL OR (c.approval_status = 'approved' AND c.account_status = 'active'
                                               AND c.closed_at IS NULL AND c.blocked_at IS NULL))
                AND EXISTS (SELECT 1 FROM work_preference wp WHERE wp.courier_id = cp.courier_id
-                           AND wp.month = ? AND wp.year = ? AND wp.regime_type = ?)";
+                           AND wp.month = ? AND wp.year = ? AND wp.regime_type = ?
+                           AND wp.preference_id=(SELECT MAX(latest.preference_id) FROM work_preference latest WHERE latest.courier_id=wp.courier_id AND latest.month=wp.month AND latest.year=wp.year))";
 
     /**
      * Estafetas que podem receber a proposta prioritária, com a localização da última entrega:
      * elegíveis, sem outra proposta em curso e a quem esta encomenda ainda não foi proposta.
      */
-    public function findCandidates(int $orderId, string $serviceType, int $month, int $year): array
+    public function findCandidates(int $orderId, string $serviceType, int $month, int $year, string $queuedAt): array
     {
         $q = $this->db->prepare(
-            "SELECT cp.courier_id, last_drop.dest_lat AS last_lat, last_drop.dest_long AS last_lng
+            "SELECT cp.courier_id, cp.current_lat, cp.current_long, cp.location_updated_at, cp.base_lat, cp.base_long, last_drop.dest_lat AS last_lat, last_drop.dest_long AS last_lng, last_drop.status_updated_at AS last_at
              FROM courier_profile cp
              JOIN user u ON u.user_id = cp.user_id
              LEFT JOIN company c ON c.company_id = cp.company_id
@@ -151,9 +123,9 @@ class DispatchDAL
                  ORDER BY ro.delivered_at DESC, ro.order_id DESC LIMIT 1)
              WHERE " . self::ELIGIBLE_COURIER . "
                AND NOT EXISTS (SELECT 1 FROM dispatch_offer d WHERE d.courier_id = cp.courier_id AND d.response = 'pending')
-               AND NOT EXISTS (SELECT 1 FROM dispatch_offer d WHERE d.courier_id = cp.courier_id AND d.order_id = ?)"
+               AND NOT EXISTS (SELECT 1 FROM dispatch_offer d WHERE d.courier_id = cp.courier_id AND d.order_id = ? AND d.offered_at >= ?)"
         );
-        $q->execute([$month, $year, $serviceType, $orderId]);
+        $q->execute([$month, $year, $serviceType, $orderId, $queuedAt]);
         return $q->fetchAll();
     }
 
@@ -226,12 +198,38 @@ class DispatchDAL
         $q->execute([$response, $at, $offerId]);
     }
 
-    /** Quando alguém aceita uma encomenda aberta, outras propostas que ainda existam deixam de valer. */
-    public function closeOffersForOrder(int $orderId, string $at): void
+    /** First offer's deadline is the end of exclusivity for this dispatch cycle. */
+    public function findOpenOrders(string $now): array
     {
-        $q = $this->db->prepare(
-            "UPDATE dispatch_offer SET response = 'expired', responded_at = ? WHERE order_id = ? AND response = 'pending'"
-        );
-        $q->execute([$at, $orderId]);
+        $q=$this->db->prepare("SELECT o.order_id,o.service_type,COALESCE(t.weight,0) AS total_weight_kg,
+            COALESCE(t.volume,0) AS total_volume_m3 FROM orders o ".self::PAID_JOIN." ".self::TOTALS_JOIN."
+            WHERE o.order_status='paid' AND
+            (SELECT first_offer.expires_at FROM dispatch_offer first_offer WHERE first_offer.order_id=o.order_id
+             AND first_offer.offered_at >= ".self::QUEUED_AT." ORDER BY first_offer.offer_id LIMIT 1)<=?");
+        $q->execute([$now]);return $q->fetchAll();
+    }
+    public function isOpenToAll(int $orderId,string $now): bool
+    {
+        $q=$this->db->prepare("SELECT 1 FROM orders o ".self::PAID_JOIN."
+            WHERE o.order_id=? AND o.order_status='paid' AND
+            (SELECT first_offer.expires_at FROM dispatch_offer first_offer WHERE first_offer.order_id=o.order_id
+             AND first_offer.offered_at >= ".self::QUEUED_AT." ORDER BY first_offer.offer_id LIMIT 1)<=?");
+        $q->execute([$orderId,$now]);return (bool)$q->fetchColumn();
+    }
+    public function closeOffersForOrder(int $orderId,string $at): void
+    {
+        $q=$this->db->prepare("UPDATE dispatch_offer SET response='expired',responded_at=? WHERE order_id=? AND response='pending'");$q->execute([$at,$orderId]);
+    }
+    public function pendingOrders(): array
+    {
+        return $this->db->query("SELECT d.offer_id,d.courier_id,o.order_id,o.service_type,
+            COALESCE(t.weight,0) AS total_weight_kg,COALESCE(t.volume,0) AS total_volume_m3
+            FROM dispatch_offer d JOIN orders o ON o.order_id=d.order_id ".self::TOTALS_JOIN."
+            WHERE d.response='pending' AND o.order_status='paid'")->fetchAll();
+    }
+
+    public function saveLocation(int $courierId,float $lat,float $lng,string $at): void
+    {
+        $q=$this->db->prepare('UPDATE courier_profile SET current_lat=?,current_long=?,location_updated_at=? WHERE courier_id=?');$q->execute([$lat,$lng,$at,$courierId]);
     }
 }

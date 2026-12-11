@@ -20,6 +20,9 @@ class PublicMetricsService
         $today = new DateTimeImmutable('today', new DateTimeZone('Europe/Lisbon'));
 
         $metrics = array_map('intval', $dal->totals());
+        $ratings=$dal->courierRatings();
+        $metrics['averageCourierRating']=(float)$ratings['averageCourierRating'];
+        $metrics['courierRatingCount']=(int)$ratings['courierRatingCount'];
         $metrics['routesToday'] = $dal->routesBetween(
             $today->format('Y-m-d H:i:s'),
             $today->modify('+1 day')->format('Y-m-d H:i:s')
@@ -31,6 +34,6 @@ class PublicMetricsService
             'couriers' => (int) $row['couriers'],
         ], $dal->fleetByType());
 
-        return ['metrics' => $metrics, 'fleet' => $fleet, 'date' => $today->format('Y-m-d')];
+        return ['metrics' => $metrics, 'fleet' => $fleet, 'reviews' => $dal->recentReviews(), 'date' => $today->format('Y-m-d')];
     }
 }

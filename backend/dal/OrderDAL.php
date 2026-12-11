@@ -227,6 +227,11 @@ class OrderDAL
                     pickup_at, requested_delivery_at, expected_delivery_time, distance_km, service_type, price, order_status, notes,
                     (SELECT MIN(p.paid_at) FROM payment p WHERE p.order_id = orders.order_id
                      AND p.payment_type = \'order\' AND p.payment_status = \'approved\') AS paid_at,
+                    (SELECT pod.pickup_point_name FROM proof_of_delivery pod WHERE pod.order_id=orders.order_id) AS pickup_point_name,
+                    (SELECT pod.pickup_point_reason FROM proof_of_delivery pod WHERE pod.order_id=orders.order_id) AS pickup_point_reason,
+                    (SELECT rev.score FROM review rev WHERE rev.order_id=orders.order_id) AS review_score,
+                    (SELECT rev.comment FROM review rev WHERE rev.order_id=orders.order_id) AS review_comment,
+                    (SELECT rev.created_at FROM review rev WHERE rev.order_id=orders.order_id) AS review_created_at,
                     actual_weight_kg, rto_fee, rto_reason, delivery_code, code_validated_at, created_at, courier_phase, status_updated_at
              FROM orders
              WHERE client_id = ?
@@ -387,6 +392,19 @@ class OrderDAL
             }
         }
         $this->addEvent($orderId, $courierId, $phase, $at);
+    }
+
+    /** Calendar eligibility only; completed deliveries remain in the full courier history. */
+    public function findScheduledOrderIds(int $courierId): array
+    {
+        $stmt=$this->db->prepare("SELECT o.order_id FROM orders o
+            JOIN route_order ro ON ro.order_id=o.order_id
+            JOIN route r ON r.route_id=ro.route_id
+            WHERE r.courier_id=? AND r.route_status IN ('initiated','in_progress')
+            AND r.route_id=(SELECT MAX(latest.route_id) FROM route_order latest WHERE latest.order_id=o.order_id)
+            AND o.order_status IN ('assigned','in_transit','failed','rto')
+            AND COALESCE(o.courier_phase,'initiated') NOT IN ('completed','delivered','cancelled','returned')");
+        $stmt->execute([$courierId]);return array_map('intval',$stmt->fetchAll(PDO::FETCH_COLUMN));
     }
 
     public function findByCourier(int $courierId): array

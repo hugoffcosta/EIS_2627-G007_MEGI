@@ -760,6 +760,7 @@ document.addEventListener('click', async event => {
     function weekStart(date) {const result=new Date(date);result.setHours(0,0,0,0);result.setDate(result.getDate()-((result.getDay()+6)%7));return result;}
     function deliveryCompletionReason(order) {
         const earliest = new Date(order.expectedDeliveryAt).getTime();
+        if(serviceType(order)==='standard'&&(!order.expectedDeliveryAt||!Number.isFinite(earliest)))return 'A valid expected delivery time is required.';
         return serviceType(order)==='standard' && Number.isFinite(earliest) && Date.now()<earliest
             ? `Standard delivery cannot be completed before ${dateTime(order.expectedDeliveryAt)}.` : '';
     }
@@ -782,7 +783,7 @@ document.addEventListener('click', async event => {
     function renderSchedule(s) {
         const start=new Date(scheduleWeek),end=addDays(start,7),filter=$('schedule-filter').value;
         $('schedule-week-label').textContent=`${start.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})} - ${addDays(end,-1).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})}`;
-        const records=[...s.activeOrders.map(item=>({order:item.order,status:orderStatuses.get(item.phase)})),...s.history.filter(item=>item.status==='Completed')];
+        const records=s.activeOrders.filter(item=>item.order.scheduleEligible!==false&&!['completed','delivered','cancelled','returned'].includes(item.phase)&&!['completed','delivered','cancelled','returned'].includes(item.order.orderStatus)).map(item=>({order:item.order,status:orderStatuses.get(item.phase)}));
         const events=[],seen=new Set();
         for(const item of records) {
             if(seen.has(item.order.id))continue;seen.add(item.order.id);
@@ -1001,7 +1002,17 @@ document.addEventListener('click', async event => {
         } catch {$('order-reject-feedback').textContent='Could not reject this order. Please try again.';}
         finally {orderRejecting=false;if(rejectDialog.open)$('order-reject-confirm').disabled=false;}
     });
+    async function syncDispatchLocation() {
+        // Reuse an existing geolocation grant without introducing a permission prompt.
+        if(!navigator.geolocation||!navigator.permissions)return;
+        try{
+            const permission=await navigator.permissions.query({name:'geolocation'});if(permission.state!=='granted')return;
+            const position=await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,reject,{maximumAge:60000,timeout:2500}));
+            await fetch('backend/api/dispatch.php?action=location',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({lat:position.coords.latitude,lng:position.coords.longitude})});
+        }catch{} // Keep the last confirmed drop-off / configured base as fallback.
+    }
     async function persistAvailability(value) {
+        if(value)await syncDispatchLocation();
         const response=await fetch('backend/api/fleet.php?action=availability',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({available:value})}),data=await response.json();
         if(!response.ok||!data.ok)throw Error(data.error||'Could not save availability.');
     }
@@ -1055,9 +1066,11 @@ document.addEventListener('click', async event => {
     }
     function openPodSubmission(order,pickupPoint=false) {
         if(podSaving || !canSubmitPod(order))return;
+        const timingError=deliveryCompletionReason(order);
+        if(timingError){feedback.textContent=timingError;$('order-status-error').textContent=timingError;return;}
         podTarget=order;podPickupPoint=pickupPoint;$('pod-submit-form').reset();releasePodPreviews();clearPodSignature();
         $('pod-pickup-fields').hidden=!pickupPoint;$('pod-pickup-fields').disabled=!pickupPoint;
-        // WP5: código do destinatário (não é pedido na entrega num ponto de recolha)
+        // Both completion types require the recipient delivery code when one is assigned.
         let codeField=$('pod-delivery-code');
         if(!codeField){
             const group=el('div','form-group pod-code-group'),label=el('label','','Recipient delivery code *');
@@ -1065,7 +1078,7 @@ document.addEventListener('click', async event => {
             group.append(label,codeField,el('p','pod-hint','Ask the recipient for the 6-digit code they received when you accepted the order.'));
             $('pod-submit-feedback').before(group);
         }
-        codeField.value='';codeField.closest('.pod-code-group').hidden=pickupPoint||!order.hasDeliveryCode;
+        codeField.value='';codeField.required=Boolean(order.hasDeliveryCode);codeField.pattern='[0-9]{6}';codeField.closest('.pod-code-group').hidden=!order.hasDeliveryCode;
         $('pod-submit-title').textContent=pickupPoint?'Pickup point delivery':'Proof of delivery';
         $('pod-introduction').textContent=pickupPoint?'Enter the reason and pickup point name, then add an order photo or the signature of the person responsible for the pickup point. At least one is required; you can provide both.':"Add a delivery photo or the client's signature to complete this order. At least one is required; you can provide both.";
         $('pod-photo-title').textContent=pickupPoint?'Order photo':'Delivery photo';
@@ -1123,13 +1136,15 @@ document.addEventListener('click', async event => {
         event.preventDefault();if(podSaving||!podTarget)return;
         const order=podTarget;
         if(!canSubmitPod(order)) { $('pod-submit-feedback').textContent='POD submission is only available when completing an active order.';return; }
+        const timingError=deliveryCompletionReason(order);
+        if(timingError){$('pod-submit-feedback').textContent=timingError;return;}
         const photo=$('pod-photo').files[0],signatureFile=$('pod-signature-file').files[0];
         const pickupPoint=podPickupPoint?{reason:$('pod-pickup-reason').value.trim(),name:$('pod-pickup-name').value.trim()}:null;
         const pickupError=pickupPoint&&(!pickupPoint.reason||pickupPoint.reason.length>1000)?'Enter the reason for delivery to the pickup point (up to 1,000 characters).':pickupPoint&&(!pickupPoint.name||pickupPoint.name.length>160)?'Enter the pickup point name (up to 160 characters).':'';
         const error=pickupError||(!photo&&!signatureFile&&!podInk?'Add a delivery photo or a signature to complete this order.':'')
             ||(photo?imageError(photo):'')||(signatureFile?imageError(signatureFile):'');
-        const deliveryCode=!podPickupPoint&&order.hasDeliveryCode?$('pod-delivery-code').value.trim():'';
-        if(!error&&!podPickupPoint&&order.hasDeliveryCode&&!/^[0-9]{6}$/.test(deliveryCode)){$('pod-submit-feedback').textContent='Enter the 6-digit delivery code given by the recipient.';return;}
+        const deliveryCode=order.hasDeliveryCode?$('pod-delivery-code').value.trim():'';
+        if(!error&&order.hasDeliveryCode&&!/^[0-9]{6}$/.test(deliveryCode)){$('pod-submit-feedback').textContent='Enter the 6-digit delivery code given by the recipient.';return;}
         if(error){$('pod-submit-feedback').textContent=error;return;}
         podSaving=true;
         const controls=[...podDialog.querySelectorAll('button,input,textarea')];controls.forEach(control=>{control.disabled=true;});
@@ -1351,7 +1366,7 @@ document.addEventListener('click', async event => {
         if(value==='cancelled')option.classList.add('order-status-option-cancel');
         if(value==='completed_pickup')radio.addEventListener('change',()=>{
             const item=state().activeOrders.find(item=>item.order.id===statusOrderId);
-            if(item){statusDialog.close();openPodSubmission(item.order,true);}
+            if(item){const timingError=deliveryCompletionReason(item.order);if(timingError){$('order-status-error').textContent=timingError;return;}statusDialog.close();openPodSubmission(item.order,true);}
         });
         option.append(radio,el('span','',value==='cancelled'?'Cancel order':label));$('order-status-options').append(option);
     }
@@ -1892,8 +1907,8 @@ document.addEventListener('click', async event => {
             const heading=el('div','available-order-heading');
             heading.append(el('span','new-order-badge','New delivery'),serviceBadge(order));
             card.append(heading,el('h3','order-route',`${order.origin} → ${order.destination}`),details(order, true));
-            // WP3: proposta prioritária (5 min, só para o estafeta mais próximo) ou encomenda aberta a todos
-            if(order.deadline){const timer=el('p','offer-countdown',offerCountdownText(order.deadline));timer.dataset.deadline=String(order.deadline);card.append(timer);if(Number.isFinite(order.offerDistance))card.append(el('p','offer-distance',`You are the nearest courier: ${amount(order.offerDistance,'km')} from your last drop-off`));}
+            // Priority offer: expiry comes from the server and the Admin settings.
+            if(order.deadline){const timer=el('p','offer-countdown',offerCountdownText(order.deadline));timer.dataset.deadline=String(order.deadline);card.append(timer);if(Number.isFinite(order.offerDistance))card.append(el('p','offer-distance',`You are the nearest courier: ${amount(order.offerDistance,'km')} from the pickup (Haversine)`));}
             else if(order.openToAll)card.append(el('p','offer-open','Open to all couriers \u00b7 the first to accept gets it'));
             const actions=el('div','available-order-actions');
             const hasCapacity=fleetVehicles().some(vehicle=>vehicleCapacity(vehicle,order,s).eligible);
@@ -2074,7 +2089,7 @@ document.addEventListener('click', async event => {
             const routeErrors=new Map(data.orders.filter(row=>row.route_optimization_error).map(row=>[Number(row.route_id),row.route_optimization_error]));
             for(const row of data.orders){
                 const phase=row.courier_phase||({delivered:'completed',cancelled:'cancelled',in_transit:'in_transit'}[row.order_status])||'initiated';
-                const order={...serverOffer(row),id:'ORD-'+row.order_id,vehicleId:String(row.vehicle_id||''),vehicle:[row.vehicle_name,row.license_plate].filter(Boolean).join(' · '),statusUpdatedAt:String(row.status_updated_at||row.created_at).replace(' ','T'),orderStatus:row.order_status,rtoReason:row.rto_reason||'',rtoFee:row.rto_fee!==null?Number(row.rto_fee):null,actualWeight:row.actual_weight_kg!==null?Number(row.actual_weight_kg):null,routePlan:routePlans.has(Number(row.route_id))?{...routePlans.get(Number(row.route_id)),geometry:null}:null,routeOptimizationError:routeErrors.get(Number(row.route_id))||null,routeId:row.route_id?Number(row.route_id):null,stopSequence:Number(row.stop_sequence||1),hasDeliveryCode:!!row.has_delivery_code};
+                const order={...serverOffer(row),id:'ORD-'+row.order_id,vehicleId:String(row.vehicle_id||''),vehicle:[row.vehicle_name,row.license_plate].filter(Boolean).join(' · '),statusUpdatedAt:String(row.status_updated_at||row.created_at).replace(' ','T'),orderStatus:row.order_status,scheduleEligible:row.schedule_eligible===true||Number(row.schedule_eligible)===1,rtoReason:row.rto_reason||'',rtoFee:row.rto_fee!==null?Number(row.rto_fee):null,actualWeight:row.actual_weight_kg!==null?Number(row.actual_weight_kg):null,routePlan:routePlans.has(Number(row.route_id))?{...routePlans.get(Number(row.route_id)),geometry:null}:null,routeOptimizationError:routeErrors.get(Number(row.route_id))||null,routeId:row.route_id?Number(row.route_id):null,stopSequence:Number(row.stop_sequence||1),hasDeliveryCode:!!row.has_delivery_code};
                 if(['completed','cancelled'].includes(phase))history.push({order,status:orderStatuses.get(phase),completedAt:order.statusUpdatedAt});
                 else active.push({order,phase});
             }
@@ -2119,8 +2134,8 @@ document.addEventListener('click', async event => {
     },10000);
     loadAvailableOrders();loadCourierOrders();
     setInterval(()=>{if(!document.hidden){loadAvailableOrders();loadCourierOrders();}},5000);   // novas encomendas pagas aparecem sem recarregar a página
-    // WP3: contagem decrescente das propostas (60 s); quando chega a zero, pede a lista atualizada ao servidor
-    function offerCountdownText(deadline){const seconds=Math.max(0,Math.ceil((deadline-Date.now())/1000));return seconds>0?`Priority proposal \u00b7 respond within ${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`:'Priority time ended \u00b7 now open to all couriers';}
+    // Countdown uses the server deadline; at zero, refresh the priority window / open pool.
+    function offerCountdownText(deadline){const seconds=Math.max(0,Math.ceil((deadline-Date.now())/1000));return seconds>0?`Priority proposal \u00b7 respond within ${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`:'Priority time ended \u00b7 now open to eligible couriers';}
     setInterval(()=>{
         let expired=false;
         document.querySelectorAll('.offer-countdown[data-deadline]').forEach(node=>{
@@ -2177,7 +2192,7 @@ document.addEventListener('click', async event => {
         '3M':{days:90,scale:3,points:13},'6M':{days:180,scale:6,points:6},
         '1Y':{days:365,scale:12.2,points:12},'ALL':{days:540,scale:18,points:18}
     };
-    let deliveries=[],loading=false;
+    let deliveries=[],loading=false,ratingSummary={average_rating:0,rating_count:0};
     const number=new Intl.NumberFormat('en-GB',{maximumFractionDigits:0});
     const money=new Intl.NumberFormat('en-GB',{style:'currency',currency:'EUR',maximumFractionDigits:0});
     let period='30D';
@@ -2210,13 +2225,12 @@ document.addEventListener('click', async event => {
             entry.trips++;vehicles.set(item.vehicle_id,entry);
         }
         const top=[...vehicles.values()].sort((a,b)=>b.trips-a.trips)[0]||null;
-        const rated=rows.filter(item=>item.rating!==null);
         return {
             rows,trips:rows.length,
             earnings:Math.round(rows.reduce((sum,item)=>sum+item.earnings,0)*100)/100,
             distance:rows.reduce((sum,item)=>sum+item.distance_km,0),
-            vehicle:top,ratings:rated.length,
-            rating:rated.length?rated.reduce((sum,item)=>sum+item.rating,0)/rated.length:null
+            vehicle:top,ratings:ratingSummary.rating_count,
+            rating:ratingSummary.rating_count>0?ratingSummary.average_rating:null
         };
     }
     // Earnings per bucket (day, week or month, depending on the period).
@@ -2291,6 +2305,7 @@ document.addEventListener('click', async event => {
         set('statistics-trips',number.format(total.trips));set('statistics-earnings',precise.format(total.earnings));set('statistics-distance',number.format(total.distance));
         set('statistics-earnings-per-km',total.distance>0?precise.format(total.earnings/total.distance):'—');
         set('statistics-vehicle-name',total.vehicle?total.vehicle.name:'No deliveries yet');set('statistics-vehicle-trips',number.format(total.vehicle?total.vehicle.trips:0));
+        set('statistics-overview-rating',total.rating===null?'\u2014':total.rating.toFixed(1));
         set('statistics-rating-value',total.rating===null?'—':total.rating.toFixed(1));set('statistics-rating-count',number.format(total.ratings));
         document.getElementById('statistics-stars-fill').style.clipPath=`inset(0 ${total.rating===null?100:100-total.rating/5*100}% 0 0)`;
         periodButtons.forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.statisticsPeriod===period)));
@@ -2302,6 +2317,7 @@ document.addEventListener('click', async event => {
             const response=await fetch('backend/api/orders.php?action=courier_stats',{cache:'no-store'}),data=await response.json();
             if(!response.ok||!data.ok)throw Error(data.error||'Could not load your statistics.');
             deliveries=Array.isArray(data.deliveries)?data.deliveries:[];
+            ratingSummary={average_rating:Number(data.rating_summary?.average_rating)||0,rating_count:Number(data.rating_summary?.rating_count)||0};
         } catch(error) {
             console.error(error);
         } finally {
@@ -2310,6 +2326,8 @@ document.addEventListener('click', async event => {
     }
     periodButtons.forEach(button=>button.addEventListener('click',()=>{period=button.dataset.statisticsPeriod;renderStatistics();}));
     window.addEventListener('hashchange',()=>{if(location.hash.includes('statistics'))loadStatistics();});
+    window.addEventListener('focus',()=>{if(!root.hidden)loadStatistics();});
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!root.hidden)loadStatistics();});
     if(window.ResizeObserver)new ResizeObserver(()=>{if(!root.hidden)renderChart();}).observe(host);
     window.addEventListener('hashchange',()=>requestAnimationFrame(()=>{if(!root.hidden)renderChart();}));
     window.addEventListener('resize',()=>{if(!root.hidden)renderChart();});

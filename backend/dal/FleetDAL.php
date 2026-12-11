@@ -10,6 +10,8 @@ class FleetDAL
                                 FROM company WHERE approval_status='approved' AND closed_at IS NULL AND account_status='active' AND blocked_at IS NULL ORDER BY company_name")->fetchAll();
         $couriers = $db->query("SELECT cp.courier_id, cp.company_id, cp.is_available, u.name, u.nif, u.email, u.phone,
                 cp.address, cp.iban, c.company_name,
+                (SELECT COALESCE(ROUND(AVG(rev.score),2),0) FROM review rev WHERE rev.courier_id=cp.courier_id) AS rating,
+                (SELECT COUNT(*) FROM review rev WHERE rev.courier_id=cp.courier_id) AS rating_count,
                 (SELECT wp.regime_type FROM work_preference wp WHERE wp.courier_id=cp.courier_id
                    AND wp.month=MONTH(CURDATE()) AND wp.year=YEAR(CURDATE()) ORDER BY wp.preference_id DESC LIMIT 1) AS work_mode,
                 EXISTS (SELECT 1 FROM route r JOIN route_order ro ON ro.route_id=r.route_id

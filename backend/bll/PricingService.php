@@ -46,6 +46,8 @@ class PricingService
             }
             $dal->save((int) $session['admin_id'], $values);
             $saved = $this->publicData($dal->current());
+            require_once __DIR__.'/../dal/DispatchDAL.php';
+            (new DispatchDAL())->refreshPriorityDeadline((int)$saved['priority_offer_timeout_minutes']);
             Database::commit();
             return $saved;
         } catch (Throwable $e) { Database::rollBack(); throw $e; }

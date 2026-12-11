@@ -351,7 +351,7 @@ class RegistrationService
         if($values['name']===''||!filter_var($values['email'],FILTER_VALIDATE_EMAIL)||!preg_match('/^\+?[0-9 ()-]{9,20}$/D',$values['phone']))throw new InvalidArgumentException('Enter your name, a valid email and phone number.');
         if($values['nif']!==''&&!preg_match('/^[0-9]{9}$/D',$values['nif']))throw new InvalidArgumentException('NIF must contain nine digits.');
         // Pending accounts cannot log in; the administrator activates these initial credentials.
-        $password='123456';
+        $password=bin2hex(random_bytes(32));
         if($this->users->findByEmail($values['email']))throw new DomainException('This email is already registered.');
         $file=$files['cv']??null;
         if(!$file||($file['error']??-1)!==UPLOAD_ERR_OK||!is_uploaded_file($file['tmp_name']))throw new InvalidArgumentException('Upload your CV.');
@@ -373,7 +373,7 @@ class RegistrationService
         try{
             $uid=$this->users->createUser(['username'=>$this->generateUsername($values['email']),'email'=>$values['email'],'password_hash'=>password_hash($password,PASSWORD_DEFAULT),'name'=>$values['name'],'phone'=>$values['phone'],'nif'=>$values['nif']?:null,'role'=>'staff']);
             $q=$db->prepare("UPDATE user SET account_status='pending' WHERE user_id=?");$q->execute([$uid]);
-            $q=$db->prepare("INSERT INTO staff_profile(user_id,address,department,experience,notes,application_source,approval_status) VALUES (?,?,?,?,?,'join_our_team','pending')");$q->execute([$uid,$values['address']?:null,$values['department']?:null,$values['experience']?:null,$values['notes']?:null]);$sid=(int)$db->lastInsertId();
+            $q=$db->prepare("INSERT INTO staff_profile(user_id,address,department,experience,notes,personal_email,application_source,approval_status) VALUES (?,?,?,?,?,?,'join_our_team','pending')");$q->execute([$uid,$values['address']?:null,$values['department']?:null,$values['experience']?:null,$values['notes']?:null,$values['email']]);$sid=(int)$db->lastInsertId();
             $q=$db->prepare('INSERT INTO staff_document(staff_id,file_name,mime_type,file_size,sha256,content) VALUES (?,?,?,?,?,?)');$q->execute([$sid,basename(str_replace('\\','/',$file['name'])),$mime,$size,hash('sha256',$content),$content]);
             $db->commit();return ['staff_id'=>$sid,'status'=>'pending'];
         }catch(PDOException $e){if($db->inTransaction())$db->rollBack();if($e->getCode()==='23000')throw new DomainException('This email or NIF is already registered.');throw $e;}
@@ -720,6 +720,15 @@ class RegistrationService
         return ['staff' => $this->users->findPendingStaff()];
     }
 
+    /** CSPRNG-generated, readable password, disclosed only in the approval response. */
+    private function staffProvisionalPassword(): string
+    {
+        $alphabet='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+        do{$password='';for($i=0;$i<12;$i++)$password.=$alphabet[random_int(0,strlen($alphabet)-1)];}
+        while(!preg_match('/[A-Z]/',$password)||!preg_match('/[a-z]/',$password)||!preg_match('/[0-9]/',$password));
+        return $password;
+    }
+
     /** Aprova ou rejeita um membro do staff e envia-lhe uma notificação. */
     public function decideStaff(int $staffId, string $decision, string $reason = ''): array
     {
@@ -735,20 +744,32 @@ class RegistrationService
 
         Database::beginTransaction();
         try {
-            if (!$this->users->setStaffApprovalStatus($staffId, $status, $adminId, $reason)) {
-                throw new DomainException('This request was already handled or no longer exists.');
-            }
+            $db=Database::getConnection();
+            // Serialize automatic email allocation across all administrators.
+            $db->query('SELECT admin_id FROM admin_profile ORDER BY admin_id LIMIT 1 FOR UPDATE')->fetchColumn();
+            $q=$db->prepare("SELECT sp.user_id,sp.personal_email,u.email,u.name FROM staff_profile sp JOIN user u ON u.user_id=sp.user_id WHERE sp.staff_id=? AND sp.approval_status='pending' AND u.role='staff' FOR UPDATE");$q->execute([$staffId]);$applicant=$q->fetch();
+            if(!$applicant)throw new DomainException('This request was already handled or no longer exists.');
+            $personal=$applicant['personal_email']?:$applicant['email'];
+            $q=$db->prepare('UPDATE staff_profile SET personal_email=? WHERE staff_id=?');$q->execute([$personal,$staffId]);
+            if (!$this->users->setStaffApprovalStatus($staffId, $status, $adminId, $reason)) throw new DomainException('This request was already handled or no longer exists.');
             $credentials=[];
             if($status==='approved'){
-                $db=Database::getConnection();
-                // Default password 123456: the staff member must replace it at the first login (must_change_password).
-                $q=$db->prepare('UPDATE user u JOIN staff_profile sp ON sp.user_id=u.user_id SET u.password_hash=?, u.must_change_password=1 WHERE sp.staff_id=?');$q->execute([password_hash('123456',PASSWORD_DEFAULT),$staffId]);
-                $q=$db->prepare('UPDATE staff_profile SET credentials_email_simulated_at=NOW() WHERE staff_id=?');$q->execute([$staffId]);
-                $q=$db->prepare('SELECT u.email FROM user u JOIN staff_profile sp ON sp.user_id=u.user_id WHERE sp.staff_id=?');$q->execute([$staffId]);
-                $credentials=['default_password'=>'123456','credentials_email_simulated'=>true,'email'=>$q->fetchColumn()];
+                $local=strtolower(preg_replace('/\s+/', '', explode('@',$personal,2)[0]));
+                $base=trim(preg_replace('/[^a-z0-9._+-]/','',$local),'.');$base=preg_replace('/\.+/','.',$base);if($base==='')$base='staff';
+                $password=$this->staffProvisionalPassword();$hash=password_hash($password,PASSWORD_DEFAULT);
+                $check=$db->prepare('SELECT user_id FROM user WHERE email=? AND user_id<>?');
+                $update=$db->prepare('UPDATE user SET email=?,password_hash=?,must_change_password=0 WHERE user_id=?');
+                for($suffix=1;;$suffix++){
+                    $tail=$suffix===1?'':(string)$suffix;
+                    $email=rtrim(substr($base,0,100-strlen('@trustport.pt')-strlen($tail)),'.').$tail.'@trustport.pt';
+                    $check->execute([$email,$applicant['user_id']]);if($check->fetchColumn())continue;
+                    try{$update->execute([$email,$hash,$applicant['user_id']]);break;}
+                    catch(PDOException $e){if(($e->errorInfo[1]??null)!==1062)throw $e;}
+                }
+                $credentials=['name'=>$applicant['name'],'personal_email'=>$personal,'corporate_email'=>$email,'provisional_password'=>$password];
             }
-            $this->users->createNotification($this->users->findStaffUserId($staffId), null, 'approval', $status === 'approved'
-                ? 'Your staff registration was approved. Log in with your email and the initial password 123456; you will be asked to set your own password immediately.'
+            $this->users->createNotification((int)$applicant['user_id'], null, 'approval', $status === 'approved'
+                ? 'Your staff registration was approved. Use the corporate email and provisional password supplied by the administrator. You can change your password in My Profile using your provisional password as the current password.'
                 : 'Your staff registration was not approved.' . ($reason !== '' ? " Reason: $reason" : ''));
             Database::commit();
             return ['status' => $status]+$credentials;
