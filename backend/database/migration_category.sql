@@ -30,8 +30,14 @@ INSERT IGNORE INTO category (category_id, name, description) VALUES
 (8, 'Electronics',                        'Computers, phones and other electronic devices');
 
 -- 2. Nova coluna em product
-ALTER TABLE product ADD COLUMN category_id INT NULL AFTER client_id;
+ALTER TABLE product ADD COLUMN IF NOT EXISTS category_id INT NULL AFTER client_id;
 
+-- Category conversion only applies to databases that still have the legacy text column.
+DROP PROCEDURE IF EXISTS migrate_product_categories;
+DELIMITER //
+CREATE PROCEDURE migrate_product_categories()
+BEGIN
+ IF EXISTS (SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='product' AND COLUMN_NAME='category') THEN
 -- 3. Converter o texto antigo em category_id
 --    (nomes dos dados de teste em português -> categoria equivalente)
 UPDATE product SET category_id = 8 WHERE category_id IS NULL AND TRIM(category) IN ('Eletrónica', 'Electrónica');
@@ -55,11 +61,20 @@ UPDATE product p JOIN category c ON c.name = TRIM(p.category)
 --    produtos sem categoria ficam em "Other"
 UPDATE product SET category_id = 7 WHERE category_id IS NULL;
 
--- 4. Tornar obrigatória, ligar com chave estrangeira e retirar a coluna de texto
-ALTER TABLE product MODIFY category_id INT NOT NULL;
-ALTER TABLE product ADD CONSTRAINT fk_product_category
-    FOREIGN KEY (category_id) REFERENCES category(category_id) ON DELETE RESTRICT;
-ALTER TABLE product DROP COLUMN category;
+
+ END IF;
+ UPDATE product SET category_id=7 WHERE category_id IS NULL;
+ ALTER TABLE product MODIFY category_id INT NOT NULL;
+ IF NOT EXISTS (SELECT 1 FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='product' AND COLUMN_NAME='category_id' AND REFERENCED_TABLE_NAME='category') THEN
+  ALTER TABLE product ADD CONSTRAINT fk_product_category FOREIGN KEY (category_id) REFERENCES category(category_id) ON DELETE RESTRICT;
+ END IF;
+ IF EXISTS (SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='product' AND COLUMN_NAME='category') THEN
+  ALTER TABLE product DROP COLUMN category;
+ END IF;
+END//
+DELIMITER ;
+CALL migrate_product_categories();
+DROP PROCEDURE migrate_product_categories;
 
 -- 5. Campos da encomenda usados pelo OrderDAL (instalacoes existentes).
 -- Este bloco pode ser executado isoladamente se a migracao de categorias ja foi aplicada.
@@ -303,7 +318,7 @@ WHERE courier_phase IS NULL AND order_status IN ('assigned','in_transit','delive
 -- Persistent personal profile fields for every account type.
 ALTER TABLE courier_profile ADD COLUMN IF NOT EXISTS city VARCHAR(100) NULL;
 ALTER TABLE client_profile ADD COLUMN IF NOT EXISTS city VARCHAR(100) NULL;
-ALTER TABLE client_profile ADD COLUMN IF NOT EXISTS iban VARCHAR(34) NULL;
+-- Client profiles do not collect bank account details.
 ALTER TABLE staff_profile ADD COLUMN IF NOT EXISTS city VARCHAR(100) NULL;
 ALTER TABLE staff_profile ADD COLUMN IF NOT EXISTS address VARCHAR(255) NULL;
 ALTER TABLE staff_profile ADD COLUMN IF NOT EXISTS postal_code VARCHAR(10) NULL;
@@ -540,3 +555,6 @@ WHERE sp.personal_email IS NULL AND u.email NOT LIKE '%@trustport.pt';
 
 -- Staff may change provisional credentials voluntarily through My Profile.
 UPDATE user SET must_change_password=0 WHERE role='staff';
+
+-- Remove obsolete client bank account details; other profiles retain their IBAN.
+ALTER TABLE client_profile DROP COLUMN IF EXISTS iban;

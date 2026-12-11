@@ -442,7 +442,7 @@ fetch('backend/api/auth.php?action=me')
   fillProfile();
   const profileForm=$('client-profile-form');
   setupAccountClosure(profileForm.parentElement,'client');
-  addProfileFields(profileForm,[['nif','NIF'],['iban','IBAN'],['company_name','Company (business clients)'],['current_password','Current password','password'],['new_password','New password','password'],['confirm_password','Confirm password','password']]);
+  addProfileFields(profileForm,[['nif','NIF'],['company_name','Company (business clients)'],['current_password','Current password','password'],['new_password','New password','password'],['confirm_password','Confirm password','password']]);
   function applyProfile(value){profile={...value,postal:value.postal_code||'',company:value.company_name||'',type:value.client_type};fillProfile();fillProfileExtras(profileForm,value);updateUser();}
   async function loadProfile(){try{const data=await profileRequest('me');applyProfile(data.profile);}catch(error){$('profile-feedback').textContent=error.message;}}
   profileForm.addEventListener('submit',async e=>{

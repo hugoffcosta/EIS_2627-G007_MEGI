@@ -716,7 +716,7 @@ WHERE courier_phase IS NULL AND order_status IN ('assigned','in_transit','delive
 -- Persistent personal profile fields for every account type.
 ALTER TABLE courier_profile ADD COLUMN IF NOT EXISTS city VARCHAR(100) NULL;
 ALTER TABLE client_profile ADD COLUMN IF NOT EXISTS city VARCHAR(100) NULL;
-ALTER TABLE client_profile ADD COLUMN IF NOT EXISTS iban VARCHAR(34) NULL;
+-- Client profiles do not collect bank account details.
 ALTER TABLE staff_profile ADD COLUMN IF NOT EXISTS city VARCHAR(100) NULL;
 ALTER TABLE staff_profile ADD COLUMN IF NOT EXISTS address VARCHAR(255) NULL;
 ALTER TABLE staff_profile ADD COLUMN IF NOT EXISTS postal_code VARCHAR(10) NULL;
@@ -953,3 +953,6 @@ WHERE sp.personal_email IS NULL AND u.email NOT LIKE '%@trustport.pt';
 
 -- Staff may change provisional credentials voluntarily through My Profile.
 UPDATE user SET must_change_password=0 WHERE role='staff';
+
+-- Remove obsolete client bank account details; other profiles retain their IBAN.
+ALTER TABLE client_profile DROP COLUMN IF EXISTS iban;
