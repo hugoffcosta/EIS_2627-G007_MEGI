@@ -21,7 +21,7 @@ class ProfileService
     public function getMine():array
     {
         [$role,$id]=$this->identity();$user=$this->load($role,$id);
-        $_SESSION['name']=$user['name'];$_SESSION['email']=$user['email'];
+        $_SESSION['name']=$user['name'];$_SESSION['email']=$user['email'];$_SESSION['photo_url']=!empty($user['has_user_photo'])?'backend/api/profile.php?action=photo':null;
         return $this->publicData($user);
     }
     public function closeMine(array $data):array
@@ -38,16 +38,28 @@ class ProfileService
 
     public function photo():array
     {
-        [$role,$id]=$this->identity();if($role!=='courier')throw new RuntimeException('Access denied.',403);
+        [$role,$id]=$this->identity();if($role==='company')throw new RuntimeException('Access denied.',403);
         $this->load($role,$id);return $this->profiles->photo($id);
     }
     public function uploadPhoto(array $file):array
     {
-        [$role,$id]=$this->identity();if($role!=='courier')throw new RuntimeException('Access denied.',403);
-        if(($file['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_OK||!is_uploaded_file($file['tmp_name']??'')||($file['size']??0)>5*1024*1024)throw new InvalidArgumentException('Choose a JPEG or PNG image up to 5 MB.');
-        $content=file_get_contents($file['tmp_name']);$image=@getimagesizefromstring($content);
-        $mime=$image['mime']??'';if(!in_array($mime,['image/jpeg','image/png'],true))throw new InvalidArgumentException('Choose a valid JPEG or PNG image.');
-        $this->profiles->savePhoto($id,$content,$mime);return $this->getMine();
+        [$role,$id]=$this->identity();if($role==='company')throw new RuntimeException('Access denied.',403);
+        $image=self::validatedPhoto($file);$this->load($role,$id);$this->profiles->savePhoto($id,$image['content'],$image['mime']);return $this->getMine();
+    }
+    public static function validatedPhoto(array $file):array
+    {
+        $path=$file['tmp_name']??'';
+        if(($file['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_OK||!is_uploaded_file($path))throw new InvalidArgumentException('Choose a JPG, PNG or WEBP image up to 5 MB.');
+        $content=file_get_contents($path);
+        if($content===false||strlen($content)===0||strlen($content)>5*1024*1024)throw new InvalidArgumentException('Choose an image up to 5 MB.');
+        $image=@getimagesizefromstring($content);$mime=$image['mime']??'';
+        if(!in_array($mime,['image/jpeg','image/png','image/webp'],true)||(new finfo(FILEINFO_MIME_TYPE))->buffer($content)!==$mime)throw new InvalidArgumentException('Choose a valid JPG, PNG or WEBP image.');
+        return ['content'=>$content,'mime'=>$mime];
+    }
+    public function removePhoto():array
+    {
+        [$role,$id]=$this->identity();if($role==='company')throw new RuntimeException('Access denied.',403);
+        $this->load($role,$id);$this->profiles->savePhoto($id,null,null);return $this->getMine();
     }
     public function updateMine(array $data):array
     {
@@ -102,12 +114,14 @@ class ProfileService
     private function publicData(array $u):array
     {
         // Explicit allowlist: never expose password hashes or private document content.
-        $keys=['user_id','courier_id','company_id','client_id','staff_id','admin_id','name','email','phone','nif','role','address','postal_code','city','iban','birth_date','cc_number','company_name','manager_name','client_type','company_code'];
+        $keys=['user_id','courier_id','company_id','client_id','staff_id','admin_id','name','email','phone','nif','role','address','postal_code','city','iban','birth_date','cc_number','company_name','manager_name','client_type','company_code','job_title','department'];
         $out=array_intersect_key($u,array_flip($keys));
         $out['role_label']=['staff'=>'Staff','admin'=>'Administrator','client'=>'Client','company'=>'Fleet Company','courier'=>empty($u['company_id'])?'Independent Courier':'Affiliate Courier'][$u['role']];
+        if($u['role']==='staff'&&!empty($u['job_title']))$out['role_label']=$u['job_title'];
         $out['code']=match($u['role']){'courier'=>'COU-'.$u['courier_id'],'client'=>'CLI-'.$u['client_id'],'company'=>$u['company_code']?:'COMP-'.$u['company_id'],'staff'=>sprintf('#STF-%03d',$u['staff_id']),'admin'=>sprintf('#ADM-%03d',$u['admin_id'])};
+        $out['photo_url']=!empty($u['has_user_photo'])?'backend/api/profile.php?action=photo':null;
         if($u['role']==='courier'){
-            $out['photo_url']=!empty($u['has_photo'])?'backend/api/profile.php?action=photo':null;
+            $out['photo_url']=(!empty($u['has_user_photo'])||!empty($u['has_photo']))?'backend/api/profile.php?action=photo':null;
             if(!$out['photo_url']&&!empty($u['profile_photo'])&&preg_match('#^backend/api/courier_document\.php\?id=[0-9]+$#',$u['profile_photo']))$out['photo_url']=$u['profile_photo'];
         }
         return $out;

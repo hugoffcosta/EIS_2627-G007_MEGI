@@ -80,6 +80,7 @@ document.addEventListener('click', async event => {
 let mapInitialized = false;
 
 function switchMainView(viewId, element) {
+    if(viewId==='view-messages')setTimeout(()=>window.internalMessaging?.refresh(),0);
     if(viewId === 'view-payments')window.refreshStaffPayments?.();
     if(viewId === 'view-archive')window.refreshStaffArchive?.();
     document.querySelectorAll('.view-section').forEach(el => el.classList.remove('active'));
@@ -581,6 +582,8 @@ function toggleDetailsMap(id, lat1, lon1, lat2, lon2, originName, destName) {
     }
     if(form.elements.namedItem('nif')){form.elements.namedItem('nif').readOnly=false;form.elements.namedItem('nif').disabled=false;}
     let profile = null;
+    let profileDirty=false;
+    form.addEventListener('input',event=>{if(event.target.type!=='file')profileDirty=true;});
     const emailInput=field('email');
     let emailEdited=false,emailDraft='';
     emailInput.readOnly=true;
@@ -603,14 +606,44 @@ function toggleDetailsMap(id, lat1, lon1, lat2, lon2, originName, destName) {
         feedback.textContent = message;
     }
 
+    const photoControls=document.createElement('div');photoControls.className='profile-actions';
+    const photoFile=document.createElement('input');photoFile.type='file';photoFile.accept='image/jpeg,image/png,image/webp';photoFile.hidden=true;photoFile.id='my-profile-photo';
+    const uploadPhoto=document.createElement('button');uploadPhoto.type='button';uploadPhoto.className='btn btn-view profile-btn';uploadPhoto.textContent='Upload Photo';
+    const removePhoto=document.createElement('button');removePhoto.type='button';removePhoto.className='btn btn-view profile-btn';removePhoto.textContent='Remove Photo';removePhoto.disabled=true;
+    const photoHint=document.createElement('small');photoHint.textContent='JPG, PNG or WEBP, up to 5 MB.';
+    photoControls.append(photoFile,uploadPhoto,removePhoto,photoHint);feedback.before(photoControls);
+    uploadPhoto.addEventListener('click',()=>photoFile.click());
+    async function savePhoto(remove=false){
+        const file=photoFile.files[0];if(!remove&&!file)return;
+        if(file&&!remove&&file.size>5*1024*1024){setFeedback('Choose an image up to 5 MB.','error');photoFile.value='';return;}
+        uploadPhoto.disabled=true;removePhoto.disabled=true;setFeedback(remove?'Removing photo...':'Uploading photo...','');
+        try{
+            const options={method:'POST'};
+            if(!remove){const body=new FormData();body.append('photo',file);options.body=body;}
+            const response=await fetch(`${API}?action=${remove?'remove_photo':'photo'}`,options),data=await response.json();
+            if(!response.ok||!data.ok)throw Error(data.error||'Could not update the profile photo.');
+            profile=data.profile;paintIdentity();setFeedback(remove?'Profile photo removed.':'Profile photo saved.','success');
+        }catch(error){setFeedback(error.message,'error');}
+        finally{photoFile.value='';uploadPhoto.disabled=false;removePhoto.disabled=!profile?.photo_url;}
+    }
+    photoFile.addEventListener('change',()=>savePhoto());removePhoto.addEventListener('click',()=>savePhoto(true));
+
     function paintIdentity() {
         document.querySelectorAll('[data-user-name]').forEach(node => { node.textContent = profile.name; });
         document.querySelectorAll('[data-user-role]').forEach(node => { node.textContent = profile.role_label; });
         document.querySelectorAll('[data-user-code]').forEach(node => { node.textContent = profile.code; });
-        document.querySelectorAll('[data-user-initials]').forEach(node => { node.textContent = initials(profile.name); });
+        const photoUrl=profile.photo_url?profile.photo_url+'&v='+Date.now():null;
+        document.querySelectorAll('[data-user-initials]').forEach(node=>{
+            node.textContent=initials(profile.name);
+            if(photoUrl){const image=document.createElement('img');image.src=photoUrl;image.alt=profile.name;image.style.cssText='width:100%;height:100%;object-fit:cover;border-radius:inherit';image.addEventListener('error',()=>{node.textContent=initials(profile.name);});node.replaceChildren(image);}
+        });
+        document.querySelectorAll('[data-user-photo]').forEach(image=>{image.hidden=!photoUrl;if(photoUrl)image.src=photoUrl;else image.removeAttribute('src');image.alt=profile.name;image.onerror=()=>{image.hidden=true;};});
+        removePhoto.disabled=!photoUrl;
+
     }
 
     function fillForm() {
+        profileDirty=false;
         emailEdited=false;emailDraft=profile.email||'';emailInput.readOnly=true;
         ['name', 'email', 'phone', 'iban', 'nif', 'address', 'postal_code', 'city'].forEach(key => { if (field(key)) field(key).value = profile[key] || ''; });
         if (field('role')) field('role').value = profile.role_label;
@@ -700,6 +733,8 @@ function toggleDetailsMap(id, lat1, lon1, lat2, lon2, originName, destName) {
         setFeedback('', '');
     });
 
+    document.addEventListener('click',event=>{if(!profileDirty&&event.target.closest('a[href="#my-profile"],#menu-my-profile,.sidebar-user-link'))load();});
+    window.addEventListener('pageshow',event=>{if(event.persisted&&!profileDirty)load();});
     load();
 })();
 // Live staff fleet directory. Database values are rendered as text, never HTML.
@@ -1144,4 +1179,70 @@ function toggleDetailsMap(id, lat1, lon1, lat2, lon2, originName, destName) {
     window.refreshStaffHelpdesk = refresh;
     refresh(); setInterval(refresh, 3000);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+})();
+
+// Internal conversations: MySQL is the source of truth on both dashboards.
+(function(){
+    const root=document.getElementById('messages')||document.getElementById('view-messages');if(!root)return;
+    const list=document.getElementById('chat-list'),area=document.getElementById('chat-messages-body'),input=document.getElementById('chat-input'),form=input.closest('form'),send=form.querySelector('button[type="submit"]')||form.querySelector('button');
+    const feedback=document.createElement('p');feedback.className='profile-feedback';feedback.setAttribute('role','status');form.after(feedback);
+    let contacts=[],me=0,selected=0,last=0,version=0,loading=false,sending=false,filter='',contactsBusy=false,pending=0;
+    const earlier=document.createElement('button');earlier.type='button';earlier.className=root.id==='messages'?'btn-action edit':'btn btn-view';earlier.textContent='Load earlier messages';earlier.hidden=true;root.querySelector('.chat-header').append(earlier);
+    const messages=new Map(),drafts=new Map();
+    const visible=()=>!document.hidden&&root.classList.contains('active');
+    const node=(tag,text,className)=>{const item=document.createElement(tag);if(text!==undefined)item.textContent=text;if(className)item.className=className;return item;};
+    const time=value=>value?new Intl.DateTimeFormat('en-GB',{dateStyle:'short',timeStyle:'short'}).format(new Date(String(value).replace(' ','T'))):'';
+    const role=person=>person.role==='admin'?'Administrator':person.job_title||'Staff';
+    async function request(url,options){const response=await fetch(url,options),data=await response.json();if(!response.ok||!data.ok)throw Error(data.error||'Could not load messages.');return data;}
+    function renderContacts(){
+        list.replaceChildren();let unread=0;
+        for(const person of contacts){unread+=Number(person.unread_count)||0;if(![person.name,role(person)].join(' ').toLowerCase().includes(filter))continue;
+            const item=node('li',undefined,'chat-item'+(Number(person.user_id)===selected?' active':'')+(Number(person.unread_count)>0?' unread':''));item.tabIndex=0;
+            const avatar=node('span',person.name.split(/\s+/).filter(Boolean).map(part=>part[0]).slice(0,2).join(''),'chat-avatar'),info=node('div',undefined,'chat-info'),heading=node('div',undefined,'chat-name-row');heading.append(node('strong',person.name),node('small',Number(person.unread_count)>0?String(person.unread_count):''));info.append(heading,node('p',person.last_message||role(person),'chat-preview'));item.append(avatar,info);
+            if(person.photo_url){const initials=avatar.textContent,image=node('img');image.alt=person.name;image.loading='lazy';image.addEventListener('error',()=>{avatar.textContent=initials;});image.src=person.photo_url;avatar.replaceChildren(image);}
+            item.addEventListener('click',()=>select(Number(person.user_id)));item.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();item.click();}});list.append(item);
+        }
+        const badge=document.getElementById('unread-msg-count');if(badge){badge.textContent=String(unread);badge.hidden=unread===0;}
+        if(!list.children.length)list.append(node('li','No contacts found.','chat-item'));
+        const person=contacts.find(p=>Number(p.user_id)===selected);if(person){document.getElementById('chat-active-name').textContent=person.name;document.getElementById('chat-active-role').textContent=role(person);}
+    }
+    function renderMessages(){
+        const bottom=area.scrollHeight-area.scrollTop-area.clientHeight<80;area.replaceChildren();
+        if(!messages.size){const empty=node('div',undefined,'empty-state');empty.append(node('p',selected?'There are no messages yet. Write below to start the conversation.':'Choose an administrator or staff member to start a conversation.'));area.append(empty);}
+        for(const message of [...messages.values()].sort((a,b)=>a.message_id-b.message_id)){
+            const bubble=node('div',undefined,'message '+(Number(message.sender_user_id)===me?'outgoing':'incoming')),text=node('p',message.body);text.style.whiteSpace='pre-wrap';bubble.append(text,node('span',time(message.created_at),'msg-time'));area.append(bubble);
+        }
+        input.disabled=!selected;send.disabled=!selected||sending;if(bottom||last===0)area.scrollTop=area.scrollHeight;
+    }
+    async function loadMessages(){
+        if(!selected||!visible()||loading)return;loading=true;const peer=selected,token=version,initial=last===0;
+        try{const data=await request('backend/api/messages.php?action=conversation&user_id='+peer+'&after_id='+last,{cache:'no-store'});if(peer!==selected||token!==version)return;me=Number(data.user_id);if(initial)earlier.hidden=!data.has_earlier;for(const message of data.messages){messages.set(Number(message.message_id),message);last=Math.max(last,Number(message.message_id));}if(data.messages.length||!messages.size)renderMessages();feedback.textContent='';}
+        catch(error){if(token===version)feedback.textContent=error.message;}finally{loading=false;if(peer!==selected)loadMessages();}
+    }
+    async function refreshContacts(){
+        if(contactsBusy||document.hidden)return;contactsBusy=true;
+        try{const data=await request('backend/api/messages.php',{cache:'no-store'});contacts=data.contacts;me=Number(data.user_id);if(selected&&!contacts.some(p=>Number(p.user_id)===selected)){selected=0;last=0;messages.clear();}renderContacts();if(pending&&contacts.some(p=>Number(p.user_id)===pending))await select(pending);else if(!selected&&contacts.length)await select(Number(contacts[0].user_id));}
+        catch(error){feedback.textContent=error.message;}finally{contactsBusy=false;}
+    }
+    async function select(id){
+        pending=id;if(!contacts.some(person=>Number(person.user_id)===id)){await refreshContacts();if(!contacts.some(person=>Number(person.user_id)===id))return;}
+        pending=0;
+        if(selected!==id){earlier.hidden=true;if(selected)drafts.set(selected,input.value);selected=id;version++;last=0;messages.clear();input.value=drafts.get(id)||'';renderMessages();}
+        renderContacts();await loadMessages();
+    }
+    async function submit(event){
+        event.preventDefault();const body=input.value.trim(),peer=selected;if(!body||!peer||sending)return;
+        if(body.length>5000){feedback.textContent='Messages must contain at most 5000 characters.';return;}sending=true;send.disabled=true;feedback.textContent='Sending...';
+        try{await request('backend/api/messages.php',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({recipient_user_id:peer,body})});drafts.delete(peer);if(selected===peer&&input.value.trim()===body)input.value='';await loadMessages();await refreshContacts();feedback.textContent='';}
+        catch(error){feedback.textContent=error.message;}finally{sending=false;send.disabled=!selected;}
+    }
+    earlier.addEventListener('click',async()=>{
+        if(!selected||!messages.size)return;const peer=selected,token=version,first=Math.min(...messages.keys()),height=area.scrollHeight;earlier.disabled=true;
+        try{const data=await request('backend/api/messages.php?action=conversation&user_id='+peer+'&before_id='+first,{cache:'no-store'});if(peer!==selected||token!==version)return;for(const message of data.messages)messages.set(Number(message.message_id),message);earlier.hidden=!data.has_earlier;renderMessages();area.scrollTop=area.scrollHeight-height;}
+        catch(error){feedback.textContent=error.message;}finally{earlier.disabled=false;}
+    });
+    window.internalMessaging={select,refresh:async()=>{await refreshContacts();await loadMessages();},send:submit,filter:value=>{filter=String(value).toLowerCase();renderContacts();}};
+    window.sendMessage=submit;window.filterChats=window.internalMessaging.filter;
+    input.maxLength=5000;renderMessages();refreshContacts();
+    setInterval(()=>{if(!document.hidden){refreshContacts();loadMessages();}},4000);
 })();

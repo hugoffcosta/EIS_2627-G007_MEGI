@@ -133,7 +133,9 @@ class ReweighDAL
                      order_status = 'rto',
                      status_updated_at = ?
                  WHERE order_id = ?
-                   AND order_status IN ('assigned', 'in_transit')"
+                   AND order_status IN ('assigned', 'in_transit')
+                   AND courier_phase = 'picked_up'
+                   AND actual_weight_kg IS NULL"
             );
 
             $stmt->execute([
@@ -151,7 +153,9 @@ class ReweighDAL
                      rto_reason = NULL,
                      status_updated_at = ?
                  WHERE order_id = ?
-                   AND order_status IN ('assigned', 'in_transit')"
+                   AND order_status IN ('assigned', 'in_transit')
+                   AND courier_phase = 'picked_up'
+                   AND actual_weight_kg IS NULL"
             );
 
             $stmt->execute([

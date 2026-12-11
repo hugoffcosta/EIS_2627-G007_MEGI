@@ -28,6 +28,7 @@ let currentEditingId = 1;
 
 // --- NAVEGAÇÃO ENTRE SEPARADORES (TABS) ---
 function switchTab(event, tabId) {
+    if(tabId==='messages')window.internalMessaging?.refresh();
     if(tabId==='dashboard')window.refreshAdminDashboard?.();
     if (event && event.preventDefault) {
         event.preventDefault(); // Evita que a página salte para o topo com o #
@@ -63,33 +64,26 @@ function switchTab(event, tabId) {
         if (activeLink) activeLink.classList.add('active');
     }
 }
-const staffDrivePhotos = {
-    1: '1GTqY668ZA20c8M4yR7CfbuZWvpbbWdF3', // EMP-001
-    2: '1FP0JfiNfo-oGyzYM2ZTKhFE-dMOGJ0gg',
-    3: '1775GdSaQJKUfFiwrFujb2oqtzGVIfwLA',
-    4: '1twBuAWmB2ivcpmzd8EYf-8cIREEcD_vL',
-    5: '16JOnJkQ01StIibyH32meZDVhUAaZvDex',
-    6: '1GYsiE7Dv5m_g4pU5-BLr8xcrfNBUwdhW',
-    7: '1rAMZtArJePkyqY6Lzgh0A0FQPBM1JSpk',
-    8: '1FljL6OHv1aEdUvuOrh9XYuLF3I5pc3t3',
-    9: '1h6h5RslidnP9ex42rt7W42nL4WZ9QVw3',
-    10: '1V2Z7D_IRgR21nzDMu3MBhgJqwlkRXPs2',
-    11: '1BDHEmsakpilcaMBgrOeUCypupSSeBwO7',
-    12: '1fCqZFeCMGAZCKyyM9MQZ61JtBX381K99',
-    13: '1rvZyZUWCV1S6s0m1OLXNpmqsr6TIF4em',
-    14: '1NJHycht-nw8BqzDy-eVa5z3qm93BaaMM',
-    15: '1X2KZLomP9Wz-8XcOykN27Z6eu8bjdWT0'
-};
-
 function getStaffPhotoUrl(emp) {
-    if (emp.customPhoto) return emp.customPhoto;
-    const driveId = staffDrivePhotos[emp.id];
-    if (driveId) return `https://drive.google.com/uc?export=view&id=${driveId}`;
-    const formattedId = String(emp.id).padStart(3, '0');
-    return `fotos_staff/EMP${formattedId}.jpeg`;
+    if(emp.customPhoto)return emp.customPhoto;
+    const initials=emp.name.split(/\s+/).filter(Boolean).map(part=>part[0]).slice(0,2).join('').replace(/[&<>]/g,'');
+    return 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="80" height="100"><rect width="100%" height="100%" fill="#083e43"/><text x="50%" y="55%" fill="#b9e6d2" text-anchor="middle" font-size="26">${initials}</text></svg>`);
+}
+function staffEmployee(s){
+    return {id:Number(s.staff_id),userId:Number(s.user_id),empCode:'#EMP-'+String(s.staff_id).padStart(3,'0'),name:s.name,email:s.email,phone:s.phone||'',nif:s.nif||'',nss:s.nss||'',dob:s.birth_date||'',role:s.job_title||'Staff',department:s.department||'',isLead:!!Number(s.is_department_lead),salary:Number(s.monthly_salary)||0,iban:s.iban||'',contractType:s.contract_type||'',vacationDays:Number(s.annual_leave_days)||0,vacationTaken:Number(s.leave_days_taken)||0,vacationDates:s.leave_periods||'',customPhoto:s.photo_url?s.photo_url+'&v='+Date.now():null};
+}
+function renderOrganization(){
+    const groups=document.querySelectorAll('#org-chart [data-department]');
+    for(const group of groups){const members=employeesData.filter(emp=>emp.department===group.dataset.department).sort((a,b)=>Number(b.isLead)-Number(a.isLead)||a.name.localeCompare(b.name));group.querySelector('[data-dept-count]').textContent=members.length+' '+(members.length===1?'Employee':'Employees');const list=group.querySelector('.staff-org-list');list.replaceChildren();for(const emp of members){const item=document.createElement('li');item.className=emp.isLead?'lead':'';item.tabIndex=0;const code=document.createElement('span');code.className='emp-id';code.textContent=emp.empCode+(emp.isLead?' \u00b7 Lead':'');const name=document.createElement('strong');name.textContent=emp.name;const role=document.createElement('small');role.textContent=emp.role;item.append(code,name,role);item.addEventListener('click',()=>openStaffChat(emp.id));item.addEventListener('keydown',event=>{if(event.key==='Enter')item.click();});list.append(item);}}
+}
+async function previewUploadedPhoto(event){
+    const file=event.target.files[0];if(!file)return;
+    const box=document.getElementById('alert-box');
+    try{if(file.size>5*1024*1024)throw Error('Choose an image up to 5 MB.');const body=new FormData();body.append('staff_id',currentEditingId);body.append('photo',file);const response=await fetch('backend/api/staff.php?action=photo',{method:'POST',body}),data=await response.json();if(!response.ok||!data.ok)throw Error(data.error||'Could not save photo.');const emp=employeesData.find(e=>e.id===currentEditingId);if(emp){emp.customPhoto=data.staff.photo_url+'&v='+Date.now();const image=document.getElementById('emp-photo-preview');image.src=emp.customPhoto;image.style.display='block';document.getElementById('emp-photo-fallback').style.display='none';}renderEmployeesTable();box.className='alert-box success';box.textContent='Profile photo saved to the database.';}
+    catch(error){box.className='alert-box error';box.textContent=error.message;}finally{box.style.display='block';event.target.value='';}
 }
 
-function loadEmployeeData(empId) {
+function loadEmployeeData(empId, scroll=false) {
     const emp = employeesData.find(e => e.id === empId);
     if (!emp) return;
 
@@ -110,7 +104,7 @@ function loadEmployeeData(empId) {
     const bannerCode = document.getElementById('emp-banner-code');
 
     if (bannerName) bannerName.innerText = emp.name;
-    if (bannerCode) bannerCode.innerText = `${emp.empCode} · Human Resources Record`;
+    if (bannerCode) bannerCode.innerText = `${emp.empCode} · ${emp.role}`;
 
     if (photoFallback) {
         const initials = emp.name.split(' ').map(n => n[0]).slice(0, 2).join('');
@@ -132,6 +126,8 @@ function loadEmployeeData(empId) {
     document.getElementById('emp-dob').value = emp.dob;
     
     document.getElementById('emp-role').value = emp.role;
+    document.getElementById('emp-department').value=emp.department;
+    document.getElementById('emp-lead').checked=emp.isLead;
     document.getElementById('emp-salary').value = (emp.salary===null?'':emp.salary.toFixed(2));
     document.getElementById('emp-iban').value = emp.iban;
     document.getElementById('emp-contract-type').value = emp.contractType;
@@ -143,11 +139,12 @@ function loadEmployeeData(empId) {
 
     // Limpar avisos antigos ao mudar de funcionário
     clearErrors();
+    if(scroll)document.getElementById('employee-form').closest('.card').scrollIntoView({behavior:'smooth',block:'start'});
 }
 
 // --- CÁLCULO DINÂMICO DE FÉRIAS ---
 function calculateRemainingVacation() {
-    const totalDays = parseInt(document.getElementById('emp-vacation-days').value) || 22;
+    const totalDays = Number(document.getElementById('emp-vacation-days').value) || 0;
     let takenInput = document.getElementById('emp-vacation-taken');
     let takenDays = parseInt(takenInput.value) || 0;
 
@@ -259,25 +256,18 @@ async function validateAndSubmitEmployee(event) {
         alertBox.innerHTML = '<i class="fa-solid fa-triangle-exclamation"></i> Please correct the form errors before saving.';
         alertBox.style.display = 'block';
     } else {
+        const save=document.querySelector('#employee-form [type="submit"]');save.disabled=true;
+        const value=id=>document.getElementById(id).value.trim();
+        const body={staff_id:Number(currentEditingId),name:value('emp-name'),email:value('emp-email'),phone:value('emp-phone'),nif:value('emp-nif'),nss:value('emp-nss'),birth_date:value('emp-dob'),job_title:value('emp-role'),department:value('emp-department'),is_department_lead:document.getElementById('emp-lead').checked,monthly_salary:Number(value('emp-salary')),iban:value('emp-iban'),contract_type:value('emp-contract-type'),annual_leave_days:Number(value('emp-vacation-days')),leave_days_taken:Number(value('emp-vacation-taken')),leave_periods:value('emp-vacation-dates')};
         try{
-            const response=await fetch('backend/api/admin_metrics.php?action=salary',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({staff_id:Number(currentEditingId),monthly_salary:Number(salaryInput.value)})}),result=await response.json();
-            if(!response.ok||!result.ok)throw Error(result.error||'Could not save salary.');window.refreshAdminDashboard?.();
-        }catch(error){alertBox.className='alert-box error';alertBox.textContent=error.message;alertBox.style.display='block';return;}
-        // Atualizar os dados do objeto em memória
-        const emp = employeesData.find(e => e.id === currentEditingId);
-        if (emp) {
-            emp.name = nameInput.value.trim();
-            emp.email = emailInput.value.trim();
-            emp.phone = phoneInput.value.trim();
-            emp.nif = nifInput.value.trim();
-            emp.salary = parseFloat(salaryInput.value);
-            emp.vacationTaken = parseInt(document.getElementById('emp-vacation-taken').value) || 0;
-        }
+            const response=await fetch('backend/api/staff.php',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),result=await response.json();
+            if(!response.ok||!result.ok)throw Error(result.error||'Could not save employee information.');
+            const index=employeesData.findIndex(emp=>emp.id===currentEditingId);if(index>=0)employeesData[index]=staffEmployee(result.staff);
+            renderEmployeesTable();loadEmployeeData(currentEditingId);await window.refreshActiveStaff?.();window.refreshAdminDashboard?.();
+            alertBox.className='alert-box success';alertBox.textContent='Employee information saved to the database.';
+        }catch(error){alertBox.className='alert-box error';alertBox.textContent=error.message;}
+        finally{save.disabled=false;alertBox.style.display='block';}
 
-        alertBox.className = 'alert-box success';
-        alertBox.innerHTML = `<i class="fa-solid fa-circle-check"></i> Employee record for ${nameInput.value} updated successfully!`;
-        alertBox.style.display = 'block';
-        alert(`Data for ${nameInput.value} updated successfully in the system!`);
     }
 }
 
@@ -298,163 +288,72 @@ function clearErrors() {
     if (alertBox) alertBox.style.display = 'none';
 }
 
-// --- LÓGICA DO MÓDULO DE CONVERSAS & INTEGRAÇÃO COM ORGANOGRAMA ---
-let activeChatEmpId = 2; // Começa na conversa da Beatriz Maria Santos (ID 2)
-
-// Histórico real de conversas (apenas quem tem mensagens aqui aparece na barra lateral)
-const chatHistories = {
-    2: [
-        { type: "incoming", text: "Good morning, can you confirm that today's B2B cargo consolidation is complete?", time: "10:30" },
-        { type: "outgoing", text: "Confirmed, Beatriz. The 3 trucks have already departed on the optimized GPS route.", time: "10:35" },
-        { type: "incoming", text: "Perfect! The Lisbon–Porto route was completed successfully.", time: "10:42" }
-    ],
-    7: [
-        { type: "incoming", text: "Hello! I have reviewed the documents of the 4 new couriers registered this morning.", time: "09:10" },
-        { type: "incoming", text: "I need help with the delivery address for #892.", time: "09:15" }
-    ],
-    4: [
-        { type: "incoming", text: "B2B support report sent.", time: "Yesterday" }
-    ]
-};
-
-// Renderiza a barra lateral com a foto e o histórico dos colaboradores
-function renderChatSidebar() {
-    const chatList = document.getElementById('chat-list');
-    if (!chatList) return;
-    chatList.innerHTML = '';
-
-    const activeIds = Object.keys(chatHistories)
-        .map(Number)
-        .filter(id => chatHistories[id] && chatHistories[id].length > 0);
-
-    activeIds.forEach(empId => {
-        const emp = employeesData.find(e => e.id === empId);
-        if (!emp) return;
-
-        const msgs = chatHistories[empId];
-        const lastMsg = msgs[msgs.length - 1];
-        const previewText = lastMsg.type === 'outgoing' ? `You: ${lastMsg.text}` : lastMsg.text;
-
-        const formattedId = String(emp.id).padStart(3, '0');
-        const photoPath = getStaffPhotoUrl(emp);
-
-        const li = document.createElement('li');
-        li.className = `chat-item ${empId === activeChatEmpId ? 'active' : ''}`;
-        li.id = `chat-item-${empId}`;
-        li.onclick = () => selectChat(empId);
-
-        // Forçamos o layout em flex horizontal com estilos inline para evitar conflitos
-        li.style.display = 'flex';
-        li.style.alignItems = 'center';
-        li.style.gap = '12px';
-
-        li.innerHTML = `
-            <div style="width: 40px; height: 50px; border-radius: 6px; overflow: hidden; flex-shrink: 0; border: 1px solid #dce5df; background: #fff;">
-                <img src="${photoPath}" alt="${emp.name}" style="width: 100%; height: 100%; object-fit: cover; display: block;" onerror="this.src='https://ui-avatars.com/api/?name=${encodeURIComponent(emp.name)}&background=083e43&color=b9e6d2'">
-            </div>
-            <div style="flex: 1; min-width: 0;">
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px;">
-                    <strong style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 110px;">${emp.name}</strong>
-                    <small style="color: #888; font-size: 11px;">${lastMsg.time}</small>
-                </div>
-                <p style="margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #666; font-size: 13px;">${previewText}</p>
-            </div>
-        `;
-        chatList.appendChild(li);
-    });
-}
-
-// Chamado ao clicar num membro do Staff no Organograma
-function openStaffChat(empId) {
-    switchTab(null, 'messages');
-    selectChat(empId);
-
-    const chatInput = document.getElementById('chat-input');
-    if (chatInput) chatInput.focus();
-}
-
-// Selecionar e renderizar o painel da conversa à direita
-function selectChat(empId) {
-    const emp = employeesData.find(e => e.id === empId);
-    if (!emp) return;
-
-    activeChatEmpId = empId;
-    renderChatSidebar();
-
-    const formattedId = String(emp.id).padStart(3, '0');
-    const photoPath = getStaffPhotoUrl(emp);
-
-    // Se tiveres um elemento no cabeçalho do chat para a foto (ex: ID 'chat-active-avatar'), atualiza-o aqui:
-    const activeAvatar = document.getElementById('chat-active-avatar');
-    if (activeAvatar) {
-        activeAvatar.src = photoPath;
+function openStaffChat(empId){const emp=employeesData.find(person=>person.id===empId);if(!emp)return;switchTab(null,'messages');window.internalMessaging?.select(emp.userId);document.getElementById('chat-input').focus();}
+// Internal conversations: MySQL is the source of truth on both dashboards.
+(function(){
+    const root=document.getElementById('messages')||document.getElementById('view-messages');if(!root)return;
+    const list=document.getElementById('chat-list'),area=document.getElementById('chat-messages-body'),input=document.getElementById('chat-input'),form=input.closest('form'),send=form.querySelector('button[type="submit"]')||form.querySelector('button');
+    const feedback=document.createElement('p');feedback.className='profile-feedback';feedback.setAttribute('role','status');form.after(feedback);
+    let contacts=[],me=0,selected=0,last=0,version=0,loading=false,sending=false,filter='',contactsBusy=false,pending=0;
+    const earlier=document.createElement('button');earlier.type='button';earlier.className=root.id==='messages'?'btn-action edit':'btn btn-view';earlier.textContent='Load earlier messages';earlier.hidden=true;root.querySelector('.chat-header').append(earlier);
+    const messages=new Map(),drafts=new Map();
+    const visible=()=>!document.hidden&&root.classList.contains('active');
+    const node=(tag,text,className)=>{const item=document.createElement(tag);if(text!==undefined)item.textContent=text;if(className)item.className=className;return item;};
+    const time=value=>value?new Intl.DateTimeFormat('en-GB',{dateStyle:'short',timeStyle:'short'}).format(new Date(String(value).replace(' ','T'))):'';
+    const role=person=>person.role==='admin'?'Administrator':person.job_title||'Staff';
+    async function request(url,options){const response=await fetch(url,options),data=await response.json();if(!response.ok||!data.ok)throw Error(data.error||'Could not load messages.');return data;}
+    function renderContacts(){
+        list.replaceChildren();let unread=0;
+        for(const person of contacts){unread+=Number(person.unread_count)||0;if(![person.name,role(person)].join(' ').toLowerCase().includes(filter))continue;
+            const item=node('li',undefined,'chat-item'+(Number(person.user_id)===selected?' active':'')+(Number(person.unread_count)>0?' unread':''));item.tabIndex=0;
+            const avatar=node('span',person.name.split(/\s+/).filter(Boolean).map(part=>part[0]).slice(0,2).join(''),'chat-avatar'),info=node('div',undefined,'chat-info'),heading=node('div',undefined,'chat-name-row');heading.append(node('strong',person.name),node('small',Number(person.unread_count)>0?String(person.unread_count):''));info.append(heading,node('p',person.last_message||role(person),'chat-preview'));item.append(avatar,info);
+            if(person.photo_url){const initials=avatar.textContent,image=node('img');image.alt=person.name;image.loading='lazy';image.addEventListener('error',()=>{avatar.textContent=initials;});image.src=person.photo_url;avatar.replaceChildren(image);}
+            item.addEventListener('click',()=>select(Number(person.user_id)));item.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();item.click();}});list.append(item);
+        }
+        const badge=document.getElementById('unread-msg-count');if(badge){badge.textContent=String(unread);badge.hidden=unread===0;}
+        if(!list.children.length)list.append(node('li','No contacts found.','chat-item'));
+        const person=contacts.find(p=>Number(p.user_id)===selected);if(person){document.getElementById('chat-active-name').textContent=person.name;document.getElementById('chat-active-role').textContent=role(person);}
     }
-
-    document.getElementById('chat-active-name').innerText = `${emp.name} (${emp.empCode})`;
-    document.getElementById('chat-active-role').innerText = emp.role;
-
-    const chatBody = document.getElementById('chat-messages-body');
-    chatBody.innerHTML = '';
-
-    const history = chatHistories[empId] || [];
-
-    if (history.length === 0) {
-        chatBody.innerHTML = `
-            <div class="empty-state" style="margin: auto;">
-                <i class="fa-regular fa-paper-plane"></i>
-                <p>There are no messages yet with <strong>${emp.name}</strong>.<br>Write below to start the conversation.</p>
-            </div>
-        `;
-    } else {
-        history.forEach(msg => {
-            const msgDiv = document.createElement('div');
-            msgDiv.className = `message ${msg.type}`;
-            msgDiv.innerHTML = `<p>${msg.text}</p><span class="msg-time">${msg.time}</span>`;
-            chatBody.appendChild(msgDiv);
-        });
+    function renderMessages(){
+        const bottom=area.scrollHeight-area.scrollTop-area.clientHeight<80;area.replaceChildren();
+        if(!messages.size){const empty=node('div',undefined,'empty-state');empty.append(node('p',selected?'There are no messages yet. Write below to start the conversation.':'Choose an administrator or staff member to start a conversation.'));area.append(empty);}
+        for(const message of [...messages.values()].sort((a,b)=>a.message_id-b.message_id)){
+            const bubble=node('div',undefined,'message '+(Number(message.sender_user_id)===me?'outgoing':'incoming')),text=node('p',message.body);text.style.whiteSpace='pre-wrap';bubble.append(text,node('span',time(message.created_at),'msg-time'));area.append(bubble);
+        }
+        input.disabled=!selected;send.disabled=!selected||sending;if(bottom||last===0)area.scrollTop=area.scrollHeight;
     }
-
-    chatBody.scrollTop = chatBody.scrollHeight;
-}
-
-// Send nova mensagem (só agora a conversa passa a constar na barra lateral se for nova)
-function sendMessage(event) {
-    event.preventDefault();
-    const input = document.getElementById('chat-input');
-    const messageText = input.value.trim();
-
-    if (messageText === '') return;
-
-    const now = new Date();
-    const timeString = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-
-    if (!chatHistories[activeChatEmpId]) {
-        chatHistories[activeChatEmpId] = [];
+    async function loadMessages(){
+        if(!selected||!visible()||loading)return;loading=true;const peer=selected,token=version,initial=last===0;
+        try{const data=await request('backend/api/messages.php?action=conversation&user_id='+peer+'&after_id='+last,{cache:'no-store'});if(peer!==selected||token!==version)return;me=Number(data.user_id);if(initial)earlier.hidden=!data.has_earlier;for(const message of data.messages){messages.set(Number(message.message_id),message);last=Math.max(last,Number(message.message_id));}if(data.messages.length||!messages.size)renderMessages();feedback.textContent='';}
+        catch(error){if(token===version)feedback.textContent=error.message;}finally{loading=false;if(peer!==selected)loadMessages();}
     }
-
-    chatHistories[activeChatEmpId].push({
-        type: 'outgoing',
-        text: messageText,
-        time: timeString
+    async function refreshContacts(){
+        if(contactsBusy||document.hidden)return;contactsBusy=true;
+        try{const data=await request('backend/api/messages.php',{cache:'no-store'});contacts=data.contacts;me=Number(data.user_id);if(selected&&!contacts.some(p=>Number(p.user_id)===selected)){selected=0;last=0;messages.clear();}renderContacts();if(pending&&contacts.some(p=>Number(p.user_id)===pending))await select(pending);else if(!selected&&contacts.length)await select(Number(contacts[0].user_id));}
+        catch(error){feedback.textContent=error.message;}finally{contactsBusy=false;}
+    }
+    async function select(id){
+        pending=id;if(!contacts.some(person=>Number(person.user_id)===id)){await refreshContacts();if(!contacts.some(person=>Number(person.user_id)===id))return;}
+        pending=0;
+        if(selected!==id){earlier.hidden=true;if(selected)drafts.set(selected,input.value);selected=id;version++;last=0;messages.clear();input.value=drafts.get(id)||'';renderMessages();}
+        renderContacts();await loadMessages();
+    }
+    async function submit(event){
+        event.preventDefault();const body=input.value.trim(),peer=selected;if(!body||!peer||sending)return;
+        if(body.length>5000){feedback.textContent='Messages must contain at most 5000 characters.';return;}sending=true;send.disabled=true;feedback.textContent='Sending...';
+        try{await request('backend/api/messages.php',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({recipient_user_id:peer,body})});drafts.delete(peer);if(selected===peer&&input.value.trim()===body)input.value='';await loadMessages();await refreshContacts();feedback.textContent='';}
+        catch(error){feedback.textContent=error.message;}finally{sending=false;send.disabled=!selected;}
+    }
+    earlier.addEventListener('click',async()=>{
+        if(!selected||!messages.size)return;const peer=selected,token=version,first=Math.min(...messages.keys()),height=area.scrollHeight;earlier.disabled=true;
+        try{const data=await request('backend/api/messages.php?action=conversation&user_id='+peer+'&before_id='+first,{cache:'no-store'});if(peer!==selected||token!==version)return;for(const message of data.messages)messages.set(Number(message.message_id),message);earlier.hidden=!data.has_earlier;renderMessages();area.scrollTop=area.scrollHeight-height;}
+        catch(error){feedback.textContent=error.message;}finally{earlier.disabled=false;}
     });
-
-    input.value = '';
-    selectChat(activeChatEmpId);
-}
-
-// Pesquisar conversas na barra lateral do chat
-function filterChats(query) {
-    const term = query.toLowerCase();
-    document.querySelectorAll('#chat-list .chat-item').forEach(item => {
-        item.style.display = item.innerText.toLowerCase().includes(term) ? 'flex' : 'none';
-    });
-}
-
-// Inicializar a lista de conversas e carregar a primeira conversa ativa ao abrir a página
-document.addEventListener('DOMContentLoaded', () => {
-    renderChatSidebar();
-    selectChat(2);
-});
+    window.internalMessaging={select,refresh:async()=>{await refreshContacts();await loadMessages();},send:submit,filter:value=>{filter=String(value).toLowerCase();renderContacts();}};
+    window.sendMessage=submit;window.filterChats=window.internalMessaging.filter;
+    input.maxLength=5000;renderMessages();refreshContacts();
+    setInterval(()=>{if(!document.hidden){refreshContacts();loadMessages();}},4000);
+})();
 
 // --- RENDERIZAR TABELA PRINCIPAL DE FUNCIONÁRIOS COM FOTOS ---
 function renderEmployeesTable() {
@@ -462,6 +361,7 @@ function renderEmployeesTable() {
     if (!tableBody) return;
 
     tableBody.innerHTML = '';
+    const count=document.getElementById('employee-list-count');if(count)count.textContent=employeesData.length;
     const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
     employeesData.forEach(emp => {
@@ -480,7 +380,7 @@ function renderEmployeesTable() {
             <td>${emp.salary===null?'\u2014':emp.salary.toLocaleString('en-GB', { minimumFractionDigits: 2 })} €</td>
             <td><span class="badge-status approved">${emp.vacationDays===null?'\u2014':emp.vacationDays - emp.vacationTaken+' Days'}</span></td>
             <td>
-                <button class="btn-action edit" onclick="switchTab(null, 'profile'); loadEmployeeData(${emp.id});">
+                <button class="btn-action edit" onclick="switchTab(null, 'profile'); loadEmployeeData(${emp.id},true);">
                     <i class="fa-solid fa-pen-to-square"></i> View / Edit
                 </button>
             </td>
@@ -643,20 +543,71 @@ window.addEventListener('focus',window.refreshAdminDashboard);document.addEventL
     }
     if(form.elements.namedItem('nif')){form.elements.namedItem('nif').readOnly=false;form.elements.namedItem('nif').disabled=false;}
     let profile = null;
+    let profileDirty=false;
+    form.addEventListener('input',event=>{if(event.target.type!=='file')profileDirty=true;});
+    const emailInput=field('email');
+    let emailEdited=false,emailDraft='';
+    emailInput.readOnly=true;
+    emailInput.autocomplete='off';
+    const beginEmailEdit=()=>{emailInput.readOnly=false;};
+    emailInput.addEventListener('pointerdown',beginEmailEdit);
+    emailInput.addEventListener('keydown',event=>{
+        if(event.key.length===1||['Backspace','Delete'].includes(event.key))beginEmailEdit();
+    });
+    emailInput.addEventListener('input',event=>{
+        if(!emailInput.readOnly&&event.isTrusted&&event.inputType){emailEdited=true;emailDraft=emailInput.value;}
+        else emailInput.value=emailDraft;
+    });
+    emailInput.addEventListener('change',()=>{emailInput.value=emailDraft;});
+    emailInput.addEventListener('blur',()=>{emailInput.readOnly=true;emailInput.value=emailDraft;});
+
+
+
 
     function setFeedback(message, type) {
         feedback.className = 'profile-feedback' + (type ? ' ' + type : '');
         feedback.textContent = message;
     }
 
+    const photoControls=document.createElement('div');photoControls.className='form-actions';
+    const photoFile=document.createElement('input');photoFile.type='file';photoFile.accept='image/jpeg,image/png,image/webp';photoFile.hidden=true;photoFile.id='my-profile-photo';
+    const uploadPhoto=document.createElement('button');uploadPhoto.type='button';uploadPhoto.className='btn-secondary-profile';uploadPhoto.textContent='Upload Photo';
+    const removePhoto=document.createElement('button');removePhoto.type='button';removePhoto.className='btn-secondary-profile';removePhoto.textContent='Remove Photo';removePhoto.disabled=true;
+    const photoHint=document.createElement('small');photoHint.textContent='JPG, PNG or WEBP, up to 5 MB.';
+    photoControls.append(photoFile,uploadPhoto,removePhoto,photoHint);feedback.before(photoControls);
+    uploadPhoto.addEventListener('click',()=>photoFile.click());
+    async function savePhoto(remove=false){
+        const file=photoFile.files[0];if(!remove&&!file)return;
+        if(file&&!remove&&file.size>5*1024*1024){setFeedback('Choose an image up to 5 MB.','error');photoFile.value='';return;}
+        uploadPhoto.disabled=true;removePhoto.disabled=true;setFeedback(remove?'Removing photo...':'Uploading photo...','');
+        try{
+            const options={method:'POST'};
+            if(!remove){const body=new FormData();body.append('photo',file);options.body=body;}
+            const response=await fetch(`${API}?action=${remove?'remove_photo':'photo'}`,options),data=await response.json();
+            if(!response.ok||!data.ok)throw Error(data.error||'Could not update the profile photo.');
+            profile=data.profile;paintIdentity();setFeedback(remove?'Profile photo removed.':'Profile photo saved.','success');
+        }catch(error){setFeedback(error.message,'error');}
+        finally{photoFile.value='';uploadPhoto.disabled=false;removePhoto.disabled=!profile?.photo_url;}
+    }
+    photoFile.addEventListener('change',()=>savePhoto());removePhoto.addEventListener('click',()=>savePhoto(true));
+
     function paintIdentity() {
         document.querySelectorAll('[data-user-name]').forEach(node => { node.textContent = profile.name; });
         document.querySelectorAll('[data-user-role]').forEach(node => { node.textContent = profile.role_label; });
         document.querySelectorAll('[data-user-code]').forEach(node => { node.textContent = profile.code; });
-        document.querySelectorAll('[data-user-initials]').forEach(node => { node.textContent = initials(profile.name); });
+        const photoUrl=profile.photo_url?profile.photo_url+'&v='+Date.now():null;
+        document.querySelectorAll('[data-user-initials]').forEach(node=>{
+            node.textContent=initials(profile.name);
+            if(photoUrl){const image=document.createElement('img');image.src=photoUrl;image.alt=profile.name;image.style.cssText='width:100%;height:100%;object-fit:cover;border-radius:inherit';image.addEventListener('error',()=>{node.textContent=initials(profile.name);});node.replaceChildren(image);}
+        });
+        document.querySelectorAll('[data-user-photo]').forEach(image=>{image.hidden=!photoUrl;if(photoUrl)image.src=photoUrl;else image.removeAttribute('src');image.alt=profile.name;image.onerror=()=>{image.hidden=true;};});
+        removePhoto.disabled=!photoUrl;
+
     }
 
     function fillForm() {
+        profileDirty=false;
+        emailEdited=false;emailDraft=profile.email||'';emailInput.readOnly=true;
         ['name', 'email', 'phone', 'iban', 'nif', 'address', 'postal_code', 'city'].forEach(key => { if (field(key)) field(key).value = profile[key] || ''; });
         if (field('role')) field('role').value = profile.role_label;
         passwordFields.forEach(key => { field(key).value = ''; });
@@ -686,7 +637,7 @@ window.addEventListener('focus',window.refreshAdminDashboard);document.addEventL
             checks.iban = iban && !/^PT50\d{21}$/.test(iban) ? 'Enter a valid Portuguese IBAN (PT50 followed by 21 digits).' : '';
         }
         const current = field('current_password').value, next = field('new_password').value, confirmation = field('confirm_password').value;
-        const changing = Boolean(current || next || confirmation);
+        const changing = Boolean(next || confirmation);
         checks.current_password = changing && !current ? 'Enter your current password.' : '';
         checks.new_password = changing && next.length < 8 ? 'The new password must have at least 8 characters.' : changing && next === current ? 'The new password must be different from the current one.' : '';
         checks.confirm_password = changing && confirmation !== next ? 'The passwords do not match.' : '';
@@ -716,9 +667,12 @@ window.addEventListener('focus',window.refreshAdminDashboard);document.addEventL
         event.preventDefault();
         setFeedback('', '');
         if (!profile) return;
+        emailInput.value=emailEdited?emailDraft:profile.email;
         if (!validate()) { setFeedback('Please correct the highlighted fields.', 'error'); return; }
         const body = {};
         ['name', 'email', 'phone', 'iban', 'nif', 'address', 'postal_code', 'city', ...passwordFields].forEach(key => { if (field(key)) body[key] = key.endsWith('password') ? field(key).value : field(key).value.trim(); });
+        if (!emailEdited) delete body.email;
+        if (!field('new_password').value && !field('confirm_password').value) passwordFields.forEach(key=>{delete body[key];});
         const save = form.querySelector('[type="submit"]');
         save.disabled = true;
         try {
@@ -742,6 +696,8 @@ window.addEventListener('focus',window.refreshAdminDashboard);document.addEventL
         setFeedback('', '');
     });
 
+    document.addEventListener('click',event=>{if(!profileDirty&&event.target.closest('a[href="#my-profile"],#menu-my-profile,.sidebar-user-link'))load();});
+    window.addEventListener('pageshow',event=>{if(event.persisted&&!profileDirty)load();});
     load();
 })();
 
@@ -794,8 +750,9 @@ window.addEventListener('focus',window.refreshAdminDashboard);document.addEventL
   try{
    const response=await fetch('backend/api/auth.php?action=active_staff',{cache:'no-store'}),data=await response.json();if(!response.ok||!data.ok)throw Error(data.error||'Could not load active staff.');
    const next=JSON.stringify(data.staff);if(next===signature)return;
-   employeesData.splice(0,employeesData.length,...data.staff.map(s=>({id:Number(s.staff_id),empCode:'#EMP-'+String(s.staff_id).padStart(3,'0'),name:s.name,email:s.email,phone:s.phone||'',nif:s.nif||'',nss:'',dob:s.birth_date||'',role:s.department||'Staff',salary:Number(s.monthly_salary)||0,iban:s.iban||'',contractType:'',vacationDays:null,vacationTaken:0,vacationDates:''})));
-   renderEmployeesTable();const dropdown=document.getElementById('select-employee-dropdown');if(dropdown){const selected=dropdown.value;dropdown.replaceChildren();for(const emp of employeesData){const option=document.createElement('option');option.value=emp.id;option.textContent=emp.empCode+' / '+emp.name;dropdown.append(option);}dropdown.value=selected;}
+   employeesData.splice(0,employeesData.length,...data.staff.map(staffEmployee));
+   renderEmployeesTable();renderOrganization();filterEmployees();
+   const dropdown=document.getElementById('select-employee-dropdown');if(dropdown){const selected=Number(dropdown.value);dropdown.replaceChildren();for(const emp of employeesData){const option=document.createElement('option');option.value=emp.id;option.textContent=emp.empCode+' / '+emp.name;dropdown.append(option);}dropdown.value=String(employeesData.some(emp=>emp.id===currentEditingId)?currentEditingId:employeesData[0]?.id||'');if(signature===null||!employeesData.some(emp=>emp.id===currentEditingId))loadEmployeeData(Number(dropdown.value));}
    signature=next;
   }catch(error){console.error(error);}finally{busy=false;}
  };

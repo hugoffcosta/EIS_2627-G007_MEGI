@@ -382,8 +382,8 @@ class RegistrationService
 
     public function activeStaff(): array
     {
-        AuthService::requireRole('admin');
-        return ['staff'=>Database::getConnection()->query("SELECT sp.staff_id,u.name,u.email,u.phone,u.nif,sp.birth_date,sp.iban,sp.department,sp.address,sp.monthly_salary FROM staff_profile sp JOIN user u ON u.user_id=sp.user_id WHERE sp.approval_status='approved' AND u.account_status='active' AND u.closed_at IS NULL AND u.blocked_at IS NULL ORDER BY u.name")->fetchAll()];
+        require_once __DIR__.'/StaffManagementService.php';
+        return (new StaffManagementService())->list();
     }
 
     /** Password: 8+ caracteres, uma maiúscula e um número (igual ao formulário). */

@@ -374,7 +374,8 @@ function setLanguage(value) {
   });
   document.querySelectorAll('[data-alt-en][data-alt-pt]').forEach(image => { image.alt = image.dataset[value === 'pt' ? 'altPt' : 'altEn']; });
   navigation.setAttribute('aria-label', value === 'pt' ? 'Navegação principal' : 'Main navigation');
-  document.querySelector('video').setAttribute('aria-label', value === 'pt' ? 'Vídeo de apresentação TrustPort' : 'TrustPort presentation video');
+  const player = document.querySelector('.presentation-video');
+  if (player) { const label = value === 'pt' ? 'V\u00eddeo de apresenta\u00e7\u00e3o TrustPort' : 'TrustPort presentation video'; player.setAttribute('aria-label', label); player.title = label; }
   renderQuote();
   renderDistanceStatus();
   renderLocationStatuses();

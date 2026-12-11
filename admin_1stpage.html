@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>TrustPort CMS — Administration Panel</title>
-    <link rel="stylesheet" href="styles_admin(marta).css">
+    <link rel="stylesheet" href="styles_admin(marta).css?v=20261211-chat-composer-1">
     <!-- FontAwesome para ícones da interface -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
@@ -16,7 +16,7 @@
             <img class="dashboard-logo" src="logo.png" alt="TrustPort - Trust in every move." width="705" height="260">
         </div>
         <div class="user-menu">
-            <a href="#my-profile" class="user-name user-name-link" onclick="switchTab(null, 'my-profile'); return false;" title="Open my profile"><i class="fa-solid fa-user-gear"></i> <span data-user-name>Admin</span> · <span data-user-role>Administrator</span></a>
+            <a href="#my-profile" class="user-name user-name-link" onclick="switchTab(null, 'my-profile'); return false;" title="Open my profile"><img data-user-photo hidden alt="" width="26" height="26" style="border-radius:50%;object-fit:cover;vertical-align:middle"> <i class="fa-solid fa-user-gear"></i> <span data-user-name>Admin</span> · <span data-user-role>Administrator</span></a>
             <a href="menu_administrative.html" class="btn-logout" title="Log out"><i class="fa-solid fa-right-from-bracket"></i> Log out</a>
         </div>
     </header>
@@ -40,7 +40,7 @@
                 </a>
                 <a href="#messages" class="nav-item" onclick="switchTab(event, 'messages')">
                     <i class="fa-solid fa-comments"></i> Conversations / Messages
-                    <span class="badge" id="unread-msg-count" style="background-color: var(--green);">3</span>
+                    <span class="badge" id="unread-msg-count" style="background-color: var(--green);" hidden>0</span>
                 </a>
                 <a href="#pricing-settings" class="nav-item" onclick="switchTab(event, 'pricing-settings')">
                     <i class="fa-solid fa-coins"></i> Order Settings
@@ -269,10 +269,10 @@
                     <h2><i class="fa-solid fa-address-book"></i> Employee Personal Information Management</h2>
                 </div>
 
-                <!-- Tabela com Lista dos 15 Funcionários -->
+                <!-- Employee list loaded from MySQL -->
                 <div class="card">
                     <div class="card-header-actions">
-                        <h3><i class="fa-solid fa-users-gear"></i> Employee List (15)</h3>
+                        <h3><i class="fa-solid fa-users-gear"></i> Employee List (<span id="employee-list-count">0</span>)</h3>
                         <input type="text" id="employee-search" class="search-input" placeholder="Search by name, tax number or role..." onkeyup="filterEmployees()">
                     </div>
                     <div class="table-responsive">
@@ -289,188 +289,7 @@
                                     <th>Actions</th>
                                 </tr>
                             </thead>
-                            <tbody>
-                                <tr>
-                                    <td style="text-align: center; padding: 4px;">
-                                        <img src="https://drive.google.com/uc?export=view&id=1GTqY668ZA20c8M4yR7CfbuZWvpbbWdF3" alt="Manuel Silva Fernandes" style="width: 34px; height: 42px; object-fit: cover; border-radius: 4px; border: 1px solid #dce5df; display: block; margin: 0 auto;" onerror="this.src='https://ui-avatars.com/api/?name=Manuel+Silva+Fernandes&background=083e43&color=b9e6d2'">
-                                    </td>
-                                    <td>#EMP-001</td>
-                                    <td><strong>Manuel Silva Fernandes</strong></td>
-                                    <td>Platform Maintenance Technician</td>
-                                    <td>123456789</td>
-                                    <td>1,950.00 €</td>
-                                    <td><span class="badge-status approved">14 Days</span></td>
-                                    <td><button class="btn-action edit" onclick="loadEmployeeData(1)"><i class="fa-solid fa-pen-to-square"></i> View / Edit</button></td>
-                                </tr>
-                                <tr>
-                                    <td style="text-align: center; padding: 4px;">
-                                        <img src="https://drive.google.com/uc?export=view&id=1FP0JfiNfo-oGyzYM2ZTKhFE-dMOGJ0gg" alt="Beatriz Maria Santos" style="width: 34px; height: 42px; object-fit: cover; border-radius: 4px; border: 1px solid #dce5df; display: block; margin: 0 auto;" onerror="this.src='https://ui-avatars.com/api/?name=Beatriz+Maria+Santos&background=083e43&color=b9e6d2'">
-                                    </td>
-                                    <td>#EMP-002</td>
-                                    <td><strong>Beatriz Maria Santos</strong></td>
-                                    <td>Logistics and Routes Manager (Department Lead)</td>
-                                    <td>214365879</td>
-                                    <td>1,850.00 €</td>
-                                    <td><span class="badge-status approved">18 Days</span></td>
-                                    <td><button class="btn-action edit" onclick="loadEmployeeData(2)"><i class="fa-solid fa-pen-to-square"></i> View / Edit</button></td>
-                                </tr>
-                                <tr>
-                                    <td style="text-align: center; padding: 4px;">
-                                        <img src="https://drive.google.com/uc?export=view&id=1775GdSaQJKUfFiwrFujb2oqtzGVIfwLA" alt="João Pedro Oliveira" style="width: 34px; height: 42px; object-fit: cover; border-radius: 4px; border: 1px solid #dce5df; display: block; margin: 0 auto;" onerror="this.src='https://ui-avatars.com/api/?name=João+Pedro+Oliveira&background=083e43&color=b9e6d2'">
-                                    </td>
-                                    <td>#EMP-003</td>
-                                    <td><strong>João Pedro Oliveira</strong></td>
-                                    <td>Traffic and GPS Coordinator</td>
-                                    <td>235689147</td>
-                                    <td>1,650.00 €</td>
-                                    <td><span class="badge-status approved">10 Days</span></td>
-                                    <td><button class="btn-action edit" onclick="loadEmployeeData(3)"><i class="fa-solid fa-pen-to-square"></i> View / Edit</button></td>
-                                </tr>
-                                <tr>
-                                    <td style="text-align: center; padding: 4px;">
-                                        <img src="https://drive.google.com/uc?export=view&id=1twBuAWmB2ivcpmzd8EYf-8cIREEcD_vL" alt="Carla Sofia Ribeiro" style="width: 34px; height: 42px; object-fit: cover; border-radius: 4px; border: 1px solid #dce5df; display: block; margin: 0 auto;" onerror="this.src='https://ui-avatars.com/api/?name=Carla+Sofa+Ribeiro&background=083e43&color=b9e6d2'">
-                                    </td>
-                                    <td>#EMP-004</td>
-                                    <td><strong>Carla Sofia Ribeiro</strong></td>
-                                    <td>Customer Support Specialist</td>
-                                    <td>247896325</td>
-                                    <td>1,350.00 €</td>
-                                    <td><span class="badge-status pending">22 Days</span></td>
-                                    <td><button class="btn-action edit" onclick="loadEmployeeData(4)"><i class="fa-solid fa-pen-to-square"></i> View / Edit</button></td>
-                                </tr>
-                                <tr>
-                                    <td style="text-align: center; padding: 4px;">
-                                        <img src="https://drive.google.com/uc?export=view&id=16JOnJkQ01StIibyH32meZDVhUAaZvDex" alt="Rui Miguel Costa" style="width: 34px; height: 42px; object-fit: cover; border-radius: 4px; border: 1px solid #dce5df; display: block; margin: 0 auto;" onerror="this.src='https://ui-avatars.com/api/?name=Rui+Miguel+Costa&background=083e43&color=b9e6d2'">
-                                    </td>
-                                    <td>#EMP-005</td>
-                                    <td><strong>Rui Miguel Costa</strong></td>
-                                    <td>SOS Assistance and Safety Coordinator (Department Lead)</td>
-                                    <td>258147369</td>
-                                    <td>1,700.00 €</td>
-                                    <td><span class="badge-status approved">12 Days</span></td>
-                                    <td><button class="btn-action edit" onclick="loadEmployeeData(5)"><i class="fa-solid fa-pen-to-square"></i> View / Edit</button></td>
-                                </tr>
-                                <tr>
-                                    <td style="text-align: center; padding: 4px;">
-                                        <img src="https://drive.google.com/uc?export=view&id=1GYsiE7Dv5m_g4pU5-BLr8xcrfNBUwdhW" alt="Sofia Alexandre Martins" style="width: 34px; height: 42px; object-fit: cover; border-radius: 4px; border: 1px solid #dce5df; display: block; margin: 0 auto;" onerror="this.src='https://ui-avatars.com/api/?name=Sofia+Alexandre+Martins&background=083e43&color=b9e6d2'">
-                                    </td>
-                                    <td>#EMP-006</td>
-                                    <td><strong>Sofia Alexandre Martins</strong></td>
-                                    <td>Sustainability Manager</td>
-                                    <td>269358147</td>
-                                    <td>1,900.00 €</td>
-                                    <td><span class="badge-status approved">15 Days</span></td>
-                                    <td><button class="btn-action edit" onclick="loadEmployeeData(6)"><i class="fa-solid fa-pen-to-square"></i> View / Edit</button></td>
-                                </tr>
-                                <tr>
-                                    <td style="text-align: center; padding: 4px;">
-                                        <img src="https://drive.google.com/uc?export=view&id=1rAMZtArJePkyqY6Lzgh0A0FQPBM1JSpk" alt="Diogo José Pereira" style="width: 34px; height: 42px; object-fit: cover; border-radius: 4px; border: 1px solid #dce5df; display: block; margin: 0 auto;" onerror="this.src='https://ui-avatars.com/api/?name=Diogo+José+Pereira&background=083e43&color=b9e6d2'">
-                                    </td>
-                                    <td>#EMP-007</td>
-                                    <td><strong>Diogo José Pereira</strong></td>
-                                    <td>Onboarding and Partnerships Manager</td>
-                                    <td>271482935</td>
-                                    <td>1,550.00 €</td>
-                                    <td><span class="badge-status approved">8 Days</span></td>
-                                    <td><button class="btn-action edit" onclick="loadEmployeeData(7)"><i class="fa-solid fa-pen-to-square"></i> View / Edit</button></td>
-                                </tr>
-                                <tr>
-                                    <td style="text-align: center; padding: 4px;">
-                                        <img src="https://drive.google.com/uc?export=view&id=1FljL6OHv1aEdUvuOrh9XYuLF3I5pc3t3" alt="Inês Filipa Neto" style="width: 34px; height: 42px; object-fit: cover; border-radius: 4px; border: 1px solid #dce5df; display: block; margin: 0 auto;" onerror="this.src='https://ui-avatars.com/api/?name=Inês+Filipa+Neto&background=083e43&color=b9e6d2'">
-                                    </td>
-                                    <td>#EMP-008</td>
-                                    <td><strong>Inês Filipa Neto</strong></td>
-                                    <td>Financial and Billing Analyst (Department Lead)</td>
-                                    <td>283917462</td>
-                                    <td>1,900.00 €</td>
-                                    <td><span class="badge-status approved">16 Days</span></td>
-                                    <td><button class="btn-action edit" onclick="loadEmployeeData(8)"><i class="fa-solid fa-pen-to-square"></i> View / Edit</button></td>
-                                </tr>
-                                <tr>
-                                    <td style="text-align: center; padding: 4px;">
-                                        <img src="https://drive.google.com/uc?export=view&id=1h6h5RslidnP9ex42rt7W42nL4WZ9QVw3" alt="Gonçalo André Carvalho" style="width: 34px; height: 42px; object-fit: cover; border-radius: 4px; border: 1px solid #dce5df; display: block; margin: 0 auto;" onerror="this.src='https://ui-avatars.com/api/?name=Gonçalo+André+Carvalho&background=083e43&color=b9e6d2'">
-                                    </td>
-                                    <td>#EMP-009</td>
-                                    <td><strong>Gonçalo André Carvalho</strong></td>
-                                    <td>Route Optimization Analyst</td>
-                                    <td>294826153</td>
-                                    <td>1,250.00 €</td>
-                                    <td><span class="badge-status pending">20 Days</span></td>
-                                    <td><button class="btn-action edit" onclick="loadEmployeeData(9)"><i class="fa-solid fa-pen-to-square"></i> View / Edit</button></td>
-                                </tr>
-                                <tr>
-                                    <td style="text-align: center; padding: 4px;">
-                                        <img src="https://drive.google.com/uc?export=view&id=1V2Z7D_IRgR21nzDMu3MBhgJqwlkRXPs2" alt="Mariana Rosa Pinho" style="width: 34px; height: 42px; object-fit: cover; border-radius: 4px; border: 1px solid #dce5df; display: block; margin: 0 auto;" onerror="this.src='https://ui-avatars.com/api/?name=Mariana+Rosa+Pinho&background=083e43&color=b9e6d2'">
-                                    </td>
-                                    <td>#EMP-10</td>
-                                    <td><strong>Mariana Rosa Pinho</strong></td>
-                                    <td>Human Resources Specialist</td>
-                                    <td>215487369</td>
-                                    <td>1,600.00 €</td>
-                                    <td><span class="badge-status approved">11 Days</span></td>
-                                    <td><button class="btn-action edit" onclick="loadEmployeeData(10)"><i class="fa-solid fa-pen-to-square"></i> View / Edit</button></td>
-                                </tr>
-                                <tr>
-                                    <td style="text-align: center; padding: 4px;">
-                                        <img src="https://drive.google.com/uc?export=view&id=1BDHEmsakpilcaMBgrOeUCypupSSeBwO7" alt="Tiago Alexandre Lopes" style="width: 34px; height: 42px; object-fit: cover; border-radius: 4px; border: 1px solid #dce5df; display: block; margin: 0 auto;" onerror="this.src='https://ui-avatars.com/api/?name=Tiago+Alexandre+Lopes&background=083e43&color=b9e6d2'">
-                                    </td>
-                                    <td>#EMP-11</td>
-                                    <td><strong>Tiago Alexandre Lopes</strong></td>
-                                    <td>Operational Support Specialist</td>
-                                    <td>226598471</td>
-                                    <td>1,300.00 €</td>
-                                    <td><span class="badge-status approved">9 Days</span></td>
-                                    <td><button class="btn-action edit" onclick="loadEmployeeData(11)"><i class="fa-solid fa-pen-to-square"></i> View / Edit</button></td>
-                                </tr>
-                                <tr>
-                                    <td style="text-align: center; padding: 4px;">
-                                        <img src="https://drive.google.com/uc?export=view&id=1fCqZFeCMGAZCKyyM9MQZ61JtBX381K99" alt="Catarina Isabel Marques" style="width: 34px; height: 42px; object-fit: cover; border-radius: 4px; border: 1px solid #dce5df; display: block; margin: 0 auto;" onerror="this.src='https://ui-avatars.com/api/?name=Catarina+Isabel+Marques&background=083e43&color=b9e6d2'">
-                                    </td>
-                                    <td>#EMP-12</td>
-                                    <td><strong>Catarina Isabel Marques</strong></td>
-                                    <td>Process Specialist and Designer</td>
-                                    <td>237609582</td>
-                                    <td>1,800.00 €</td>
-                                    <td><span class="badge-status approved">13 Days</span></td>
-                                    <td><button class="btn-action edit" onclick="loadEmployeeData(12)"><i class="fa-solid fa-pen-to-square"></i> View / Edit</button></td>
-                                </tr>
-                                <tr>
-                                    <td style="text-align: center; padding: 4px;">
-                                        <img src="https://drive.google.com/uc?export=view&id=1rvZyZUWCV1S6s0m1OLXNpmqsr6TIF4em" alt="Nuno Miguel Henriques" style="width: 34px; height: 42px; object-fit: cover; border-radius: 4px; border: 1px solid #dce5df; display: block; margin: 0 auto;" onerror="this.src='https://ui-avatars.com/api/?name=Nuno+Miguel+Henriques&background=083e43&color=b9e6d2'">
-                                    </td>
-                                    <td>#EMP-13</td>
-                                    <td><strong>Nuno Miguel Henriques</strong></td>
-                                    <td>Systems / IT Developer (Department Lead)</td>
-                                    <td>248710693</td>
-                                    <td>2,200.00 €</td>
-                                    <td><span class="badge-status approved">17 Days</span></td>
-                                    <td><button class="btn-action edit" onclick="loadEmployeeData(13)"><i class="fa-solid fa-pen-to-square"></i> View / Edit</button></td>
-                                </tr>
-                                <tr>
-                                    <td style="text-align: center; padding: 4px;">
-                                        <img src="https://drive.google.com/uc?export=view&id=1NJHycht-nw8BqzDy-eVa5z3qm93BaaMM" alt="Patrícia Alexandra Fonte" style="width: 34px; height: 42px; object-fit: cover; border-radius: 4px; border: 1px solid #dce5df; display: block; margin: 0 auto;" onerror="this.src='https://ui-avatars.com/api/?name=Patrícia+Alexandra+Fonte&background=083e43&color=b9e6d2'">
-                                    </td>
-                                    <td>#EMP-14</td>
-                                    <td><strong>Patricia Alexandra Fonte</strong></td>
-                                    <td>Data and BI Analyst</td>
-                                    <td>259821704</td>
-                                    <td>1,400.00 €</td>
-                                    <td><span class="badge-status approved">7 Days</span></td>
-                                    <td><button class="btn-action edit" onclick="loadEmployeeData(14)"><i class="fa-solid fa-pen-to-square"></i> View / Edit</button></td>
-                                </tr>
-                                <tr>
-                                    <td style="text-align: center; padding: 4px;">
-                                        <img src="https://drive.google.com/uc?export=view&id=1X2KZLomP9Wz-8XcOykN27Z6eu8bjdWT0" alt="Pedro Henrique Almeida" style="width: 34px; height: 42px; object-fit: cover; border-radius: 4px; border: 1px solid #dce5df; display: block; margin: 0 auto;" onerror="this.src='https://ui-avatars.com/api/?name=Pedro+Henrique+Almeida&background=083e43&color=b9e6d2'">
-                                    </td>
-                                    <td>#EMP-15</td>
-                                    <td><strong>Pedro Henrique Almeida</strong></td>
-                                    <td>Rapid Assistance and SOS Support Technician</td>
-                                    <td>260932815</td>
-                                    <td>1,500.00 €</td>
-                                    <td><span class="badge-status approved">15 Days</span></td>
-                                    <td><button class="btn-action edit" onclick="loadEmployeeData(15)"><i class="fa-solid fa-pen-to-square"></i> View / Edit</button></td>
-                                </tr>
-                            </tbody>
+                            <tbody id="employees-table-body"></tbody>
                         </table>
                     </div>
                 </div>
@@ -480,13 +299,13 @@
                 <div class="card">
                     <div class="employee-photo-banner">
                         <div class="passport-photo-frame">
-                            <img id="emp-photo-preview" src="https://drive.google.com/uc?export=view&id=1GTqY668ZA20c8M4yR7CfbuZWvpbbWdF3" alt="Passport-style photo" onerror="this.style.display='none'; document.getElementById('emp-photo-fallback').style.display='flex';">
-                            <div id="emp-photo-fallback" class="photo-fallback" style="display: none;">MS</div>
+                            <img id="emp-photo-preview" style="display:none" alt="Passport-style photo" onerror="this.style.display='none'; document.getElementById('emp-photo-fallback').style.display='flex';">
+                            <div id="emp-photo-fallback" class="photo-fallback" style="display: none;"></div>
                     </div>
                         <div class="employee-photo-meta">
                             <span class="photo-tag"><i class="fa-solid fa-id-badge"></i> Passport-Style Photo</span>
-                            <h4 id="emp-banner-name">Manuel Silva Fernandes</h4>
-                            <p id="emp-banner-code">#EMP-001 · Human Resources Record</p>
+                            <h4 id="emp-banner-name">Staff</h4>
+                            <p id="emp-banner-code"></p>
                             <label for="emp-photo-upload" class="btn-upload-photo">
                                 <i class="fa-solid fa-camera"></i> Change Photo
                             </label>
@@ -496,25 +315,9 @@
                     <div class="form-header-group">
                         <div class="employee-selector-group">
                             <label for="select-employee-dropdown"><i class="fa-solid fa-user-gear"></i> Select Employee:</label>
-                            <select id="select-employee-dropdown" class="select-employee-dropdown" onchange="loadEmployeeData(parseInt(this.value))">
-                                <option value="1">#EMP-001 — Manuel Silva Fernandes</option>
-                                <option value="2">#EMP-002 — Beatriz Maria Santos</option>
-                                <option value="3">#EMP-003 — João Pedro Oliveira</option>
-                                <option value="4">#EMP-004 — Carla Sofia Ribeiro</option>
-                                <option value="5">#EMP-005 — Rui Miguel Costa</option>
-                                <option value="6">#EMP-006 — Sofia Alexandre Martins</option>
-                                <option value="7">#EMP-007 — Diogo José Pereira</option>
-                                <option value="8">#EMP-008 — Inês Filipa Neto</option>
-                                <option value="9">#EMP-009 — Gonçalo André Carvalho</option>
-                                <option value="10">#EMP-010 — Mariana Rosa Pinho</option>
-                                <option value="11">#EMP-011 — Tiago Alexandre Lopes</option>
-                                <option value="12">#EMP-012 — Catarina Isabel Marques</option>
-                                <option value="13">#EMP-013 — Nuno Miguel Henriques</option>
-                                <option value="14">#EMP-014 — Patricia Alexandra Fonte</option>
-                                <option value="15">#EMP-015 — Pedro Henrique Almeida</option>
-                            </select>
+                            <select id="select-employee-dropdown" class="select-employee-dropdown" onchange="loadEmployeeData(parseInt(this.value))"></select>
                         </div>
-                        <span class="badge-role" id="editing-employee-role">Operations Administrator</span>
+                        <span class="badge-role" id="editing-employee-role">Staff</span>
                 </div>
 
                     <!-- Caixa de Notificação para Validações -->
@@ -527,37 +330,37 @@
                         <div class="form-grid">
                             <div class="form-group">
                                 <label for="emp-name">Full Name *</label>
-                                <input type="text" id="emp-name" name="name" value="Manuel Silva Fernandes" required>
+                                <input type="text" id="emp-name" name="name" required>
                                 <span class="error-text" id="error-name"></span>
                             </div>
 
                             <div class="form-group">
                                 <label for="emp-email">Work Email *</label>
-                                <input type="email" id="emp-email" name="email" value="manuel.silva@trustport.pt" required>
+                                <input type="email" id="emp-email" name="email" required>
                                 <span class="error-text" id="error-email"></span>
                             </div>
 
                             <div class="form-group">
                                 <label for="emp-phone">Phone / Mobile Number *</label>
-                                <input type="tel" id="emp-phone" name="phone" value="912345678" required>
+                                <input type="tel" id="emp-phone" name="phone" required>
                                 <span class="error-text" id="error-phone"></span>
                             </div>
 
                             <div class="form-group">
                                 <label for="emp-nif">Tax Identification Number (NIF) *</label>
-                                <input type="text" id="emp-nif" name="nif" value="123456789" maxlength="9" required>
+                                <input type="text" id="emp-nif" name="nif" maxlength="9" required>
                                 <span class="error-text" id="error-nif"></span>
                             </div>
 
                             <div class="form-group">
                                 <label for="emp-nss">Social Security Number (NSS) *</label>
-                                <input type="text" id="emp-nss" name="nss" value="12009876543" maxlength="11" required>
+                                <input type="text" id="emp-nss" name="nss" maxlength="11" required>
                                 <span class="error-text" id="error-nss"></span>
                             </div>
 
                             <div class="form-group">
                                 <label for="emp-dob">Date of Birth *</label>
-                                <input type="date" id="emp-dob" name="dob" value="1984-05-14" required>
+                                <input type="date" id="emp-dob" name="dob" required>
                                 <span class="error-text" id="error-dob"></span>
                             </div>
                         </div>
@@ -567,25 +370,27 @@
                         <div class="form-grid">
                             <div class="form-group">
                                 <label for="emp-role">Job Title / Role *</label>
-                                <input type="text" id="emp-role" name="role" value="Operations Administrator" required>
+                                <input type="text" id="emp-role" name="role" maxlength="150" required>
                             </div>
 
+                            <div class="form-group"><label for="emp-department">Department *</label><select id="emp-department" required><option>Operations and Partners</option><option>SOS Assistance and Support</option><option>Technology, Data and Sustainability</option><option>Finance, HR and Customer Support</option></select></div>
+                            <div class="form-group"><label for="emp-lead">Department Lead</label><input id="emp-lead" type="checkbox"></div>
                             <div class="form-group">
                                 <label for="emp-salary">Monthly Base Salary (€) *</label>
-                                <input type="number" id="emp-salary" name="salary" value="0.00" step="0.01" min="0" required>
+                                <input type="number" id="emp-salary" name="salary" step="0.01" min="0" required>
                                 <span class="error-text" id="error-salary"></span>
                             </div>
 
                             <div class="form-group">
                                 <label for="emp-iban">Salary Payment IBAN *</label>
-                                <input type="text" id="emp-iban" name="iban" value="PT50003300001234567890123" maxlength="25" required>
+                                <input type="text" id="emp-iban" name="iban" maxlength="25" required>
                                 <span class="error-text" id="error-iban"></span>
                             </div>
 
                             <div class="form-group">
                                 <label for="emp-contract-type">Contract Type</label>
                                 <select id="emp-contract-type" name="contract_type">
-                                    <option value="sem_termo" selected>Permanent (Open-Ended)</option>
+                                    <option value="sem_termo">Permanent (Open-Ended)</option>
                                     <option value="a_termo_certo">Fixed-Term</option>
                                     <option value="prestacao_servicos">Service Agreement</option>
                                 </select>
@@ -597,22 +402,22 @@
                         <div class="form-grid">
                             <div class="form-group">
                                 <label for="emp-vacation-days">Annual Leave Entitlement (Days)</label>
-                                <input type="number" id="emp-vacation-days" name="vacation_days" value="22" readonly>
+                                <input type="number" id="emp-vacation-days" name="vacation_days" min="0" max="366" oninput="calculateRemainingVacation()">
                             </div>
 
                             <div class="form-group">
                                 <label for="emp-vacation-taken">Leave Days Taken to Date</label>
-                                <input type="number" id="emp-vacation-taken" name="vacation_taken" value="8" min="0" max="22" oninput="calculateRemainingVacation()">
+                                <input type="number" id="emp-vacation-taken" name="vacation_taken" min="0" max="22" oninput="calculateRemainingVacation()">
                             </div>
 
                             <div class="form-group">
                                 <label for="emp-vacation-remaining">Remaining Available Days</label>
-                                <input type="number" id="emp-vacation-remaining" name="vacation_remaining" value="14" readonly>
+                                <input type="number" id="emp-vacation-remaining" name="vacation_remaining" readonly>
                             </div>
 
                             <div class="form-group full-width">
                                 <label for="emp-vacation-dates">Scheduled / Approved Leave Periods</label>
-                                <input type="text" id="emp-vacation-dates" name="vacation_dates" value="05/05/2026 to 12/05/2026 (5 days) | 10/08/2026 to 24/08/2026 (9 days)">
+                                <input type="text" id="emp-vacation-dates" name="vacation_dates">
                             </div>
                         </div>
 
@@ -642,25 +447,13 @@
                     <div class="chat-window">
                         <div class="chat-header">
                             <div class="chat-user-details">
-                                <strong id="chat-active-name">Beatriz Santos</strong>
-                                <span id="chat-active-role">Logistics & Routes Manager</span>
+                                <strong id="chat-active-name">Staff</strong>
+                                <span id="chat-active-role"></span>
                             </div>
-                            <span class="status-indicator online">Online</span>
+                            <span class="status-indicator online">Active account</span>
                         </div>
 
                         <div class="chat-body" id="chat-messages-body">
-                            <div class="message incoming">
-                                <p>Good morning, can you confirm that today's B2B cargo consolidation is complete?</p>
-                                <span class="msg-time">10:30</span>
-                            </div>
-                            <div class="message outgoing">
-                                <p>Confirmed, Beatriz. The 3 trucks have already departed on the optimized GPS route.</p>
-                                <span class="msg-time">10:35</span>
-                            </div>
-                            <div class="message incoming">
-                                <p>Perfect! The Lisbon–Porto route was completed successfully.</p>
-                                <span class="msg-time">10:42</span>
-                            </div>
                         </div>
 
                         <form class="chat-footer" onsubmit="sendMessage(event)">
@@ -672,18 +465,7 @@
             </section>
 
             <!-- SECÇÃO 5: ORGANOGRAMA & ESTRUTURA DO STAFF -->
-            <section id="org-chart" class="tab-content">
-                <div class="org-chart-section">
-                    <div class="org-header">
-                        <span class="eyebrow">ORGANIZATIONAL STRUCTURE</span>
-                        <h2>TrustPort Organization Chart</h2>
-                        <p>Executive leadership and functional teams supporting the logistics platform.</p>
-                    </div>
-
-                    <!-- NÍVEL 1: BOARD / ADMINS -->
-                    <div class="org-level-board">
-                        <div class="level-badge">Board of Directors (Admins)</div>
-                        <div class="board-grid">
+            <section id="org-chart" class="tab-content"><div class="org-chart-section"><div class="org-header"><span class="eyebrow">ORGANIZATIONAL STRUCTURE</span><h2>TrustPort Organization Chart</h2><p>Executive leadership and functional teams supporting the logistics platform.</p></div><div class="org-level-board"><div class="level-badge">Board of Directors (Admins)</div><div class="board-grid">
                             <div class="org-card admin-card">
                                 <span class="role-tag">CEO</span>
                                 <strong>Gonçalo Marques</strong>
@@ -709,130 +491,7 @@
                                 <strong>Marta Costa</strong>
                                 <small>Human Resources and Quality</small>
                             </div>
-                        </div>
-                    </div>
-
-                    <div class="org-connector-vertical"></div>
-                    <div class="org-connector-horizontal"></div>
-
-                    <div class="departments-grid">
-                        <div class="dept-column">
-                            <div class="dept-header">
-                                <i class="fa-solid fa-route"></i>
-                                <h3>Operations and Partners</h3>
-                                <span>4 Employees</span>
-                            </div>
-                            <ul class="staff-org-list">
-                                <li class="lead" onclick="openStaffChat(2)">
-                                    <span class="emp-id">#EMP-002 · Lead</span>
-                                    <strong>Beatriz Maria Santos</strong>
-                                    <small>Logistics and Routes Manager</small>
-                                </li>
-                                <li onclick="openStaffChat(3)">
-                                    <span class="emp-id">#EMP-003</span>
-                                    <strong>João Pedro Oliveira</strong>
-                                    <small>Traffic and GPS Coordinator</small>
-                                </li>
-                                <li onclick="openStaffChat(7)">
-                                    <span class="emp-id">#EMP-007</span>
-                                    <strong>Diogo José Pereira</strong>
-                                    <small>Onboarding and Partnerships Manager</small>
-                                </li>
-                                <li onclick="openStaffChat(9)">
-                                    <span class="emp-id">#EMP-009</span>
-                                    <strong>Gonçalo André Carvalho</strong>
-                                    <small>Route Optimization Analyst</small>
-                                </li>
-                            </ul>
-                        </div>
-
-                        <div class="dept-column">
-                            <div class="dept-header sos">
-                                <i class="fa-solid fa-truck-medical"></i>
-                                <h3>SOS Assistance and Support</h3>
-                                <span>3 Employees</span>
-                            </div>
-                            <ul class="staff-org-list">
-                                <li class="lead" onclick="openStaffChat(5)">
-                                    <span class="emp-id">#EMP-005 · Lead</span>
-                                    <strong>Rui Miguel Costa</strong>
-                                    <small>SOS Assistance and Safety Coordinator</small>
-                                </li>
-                                <li onclick="openStaffChat(11)">
-                                    <span class="emp-id">#EMP-011</span>
-                                    <strong>Tiago Alexandre Lopes</strong>
-                                    <small>Operational Support Specialist</small>
-                                </li>
-                                <li onclick="openStaffChat(15)">
-                                    <span class="emp-id">#EMP-015</span>
-                                    <strong>Pedro Henrique Almeida</strong>
-                                    <small>Rapid SOS Assistance Technician</small>
-                                </li>
-                            </ul>
-                        </div>
-
-                        <div class="dept-column">
-                            <div class="dept-header">
-                                <i class="fa-solid fa-microchip"></i>
-                                <h3>Technology, Data and Sustainability</h3>
-                                <span>4 Employees</span>
-                            </div>
-                            <ul class="staff-org-list">
-                                <li class="lead" onclick="openStaffChat(13)">
-                                    <span class="emp-id">#EMP-013 · Lead</span>
-                                    <strong>Nuno Miguel Henriques</strong>
-                                    <small>Systems / IT Developer</small>
-                                </li>
-                                <li onclick="openStaffChat(1)">
-                                    <span class="emp-id">#EMP-001</span>
-                                    <strong>Manuel Silva Fernandes</strong>
-                                    <small>Platform Maintenance Technician</small>
-                                </li>
-                                <li onclick="openStaffChat(6)">
-                                    <span class="emp-id">#EMP-006</span>
-                                    <strong>Sofia Alexandre Martins</strong>
-                                    <small>Sustainability Manager</small>
-                                </li>
-                                <li onclick="openStaffChat(14)">
-                                    <span class="emp-id">#EMP-014</span>
-                                    <strong>Patricia Alexandra Fonte</strong>
-                                    <small>Data and BI Analyst</small>
-                                </li>
-                            </ul>
-                        </div>
-
-                        <div class="dept-column">
-                            <div class="dept-header">
-                                <i class="fa-solid fa-briefcase"></i>
-                                <h3>Finance, HR and Customer Support</h3>
-                                <span>4 Employees</span>
-                            </div>
-                            <ul class="staff-org-list">
-                                <li class="lead" onclick="openStaffChat(8)">
-                                    <span class="emp-id">#EMP-008 · Lead</span>
-                                    <strong>Inês Filipa Neto</strong>
-                                    <small>Financial and Billing Analyst</small>
-                                </li>
-                                <li onclick="openStaffChat(10)">
-                                    <span class="emp-id">#EMP-010</span>
-                                    <strong>Mariana Rosa Pinho</strong>
-                                    <small>Human Resources Specialist</small>
-                                </li>
-                                <li onclick="openStaffChat(12)">
-                                    <span class="emp-id">#EMP-012</span>
-                                    <strong>Catarina Isabel Marques</strong>
-                                    <small>Process Specialist and Designer</small>
-                                </li>
-                                <li onclick="openStaffChat(4)">
-                                    <span class="emp-id">#EMP-004</span>
-                                    <strong>Carla Sofia Ribeiro</strong>
-                                    <small>Customer Support Specialist</small>
-                                </li>
-                            </ul>
-                        </div>
-                    </div>
-                </div>
-            </section>
+                        </div></div><div class="org-connector-vertical"></div><div class="org-connector-horizontal"></div><div class="departments-grid"><div class="dept-column" data-department="Operations and Partners"><div class="dept-header"><i class="fa-solid fa-route"></i><h3>Operations and Partners</h3><span data-dept-count>0 Employees</span></div><ul class="staff-org-list"></ul></div><div class="dept-column" data-department="SOS Assistance and Support"><div class="dept-header sos"><i class="fa-solid fa-truck-medical"></i><h3>SOS Assistance and Support</h3><span data-dept-count>0 Employees</span></div><ul class="staff-org-list"></ul></div><div class="dept-column" data-department="Technology, Data and Sustainability"><div class="dept-header"><i class="fa-solid fa-microchip"></i><h3>Technology, Data and Sustainability</h3><span data-dept-count>0 Employees</span></div><ul class="staff-org-list"></ul></div><div class="dept-column" data-department="Finance, HR and Customer Support"><div class="dept-header"><i class="fa-solid fa-briefcase"></i><h3>Finance, HR and Customer Support</h3><span data-dept-count>0 Employees</span></div><ul class="staff-org-list"></ul></div></div></div></section>
 
             <!-- SECÇÃO 6: O MEU PERFIL (DADOS PESSOAIS DO ADMIN AUTENTICADO) -->
             <section id="pricing-settings" class="tab-content" aria-labelledby="pricing-title">
@@ -905,7 +564,7 @@
                             </div>
                             <div class="form-group">
                                 <label for="my-email">Email *</label>
-                                <input type="email" id="my-email" name="email" required maxlength="120" autocomplete="email">
+                                <input type="email" id="my-email" name="email" required maxlength="120" autocomplete="off" readonly data-lpignore="true" data-1p-ignore="true">
                                 <span class="profile-error" id="my-email-error"></span>
                             </div>
                             <div class="form-group">
@@ -916,7 +575,7 @@
                         </div>
 
                         <div class="form-section-title"><i class="fa-solid fa-lock"></i> Fixed Information</div>
-                        <p class="profile-hint">The NIF and role cannot be changed here.</p>
+                        <p class="profile-hint">Your role is managed by the platform. You can update your NIF here.</p>
                         <div class="form-grid">
                             <div class="form-group">
                                 <label for="my-nif">Tax Identification Number (NIF)</label>
@@ -968,6 +627,6 @@
         </div>
     </footer>
 
-    <script src="admin.js?v=20261211-order-settings-1"></script>
+    <script src="admin.js?v=20261211-contact-photos-1"></script>
 </body>
 </html>

@@ -48,7 +48,7 @@ html.home-page { scroll-behavior: smooth; scroll-padding-top: 24px; }
 :where(html.home-page) .film-heading h2 { font-size: clamp(17px, 2vw, 23px); font-weight: 400; margin: 0; letter-spacing: -.02em; }
 :where(html.home-page) .film-label { font-size: 10px; letter-spacing: .17em; color: var(--mint); white-space: nowrap; }
 :where(html.home-page) .video-frame { max-width: 1240px; margin: 0 auto; background: #07191b; border: 1px solid #326065; box-shadow: 0 18px 48px #001e2340; }
-:where(html.home-page) video { width: 100%; display: block; aspect-ratio: 16 / 9; object-fit: contain; background: #07191b; }
+:where(html.home-page) :is(video, .presentation-video) { width: 100%; display: block; aspect-ratio: 16 / 9; object-fit: contain; background: #07191b; border: 0; }
 :where(html.home-page) .site-footer { padding: 29px 5%; display: flex; align-items: center; gap: 25px; background: white; color: var(--petrol); }
 :where(html.home-page) .site-footer > a { font-size: 21px; font-weight: 750; letter-spacing: -1px; }
 :where(html.home-page) .site-footer > a span { color: var(--green); }

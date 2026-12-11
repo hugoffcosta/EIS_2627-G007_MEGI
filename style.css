@@ -318,3 +318,42 @@ tr:last-child > td { border-bottom: 0; }
 /* Staff: work mode of the courier */
 .staff-work-mode { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
 .staff-work-mode select { padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; }
+
+/* Internal conversations reuse the Admin chat appearance, scoped to this Staff tab. */
+#view-messages .messages-layout{display:grid;grid-template-columns:280px minmax(0,1fr);box-sizing:border-box;min-height:580px}
+#view-messages .chat-sidebar{border-right:1px solid var(--line);background:#fafcfb;padding:1rem;display:flex;flex-direction:column}
+#view-messages .search-input{width:100%;box-sizing:border-box;padding:.7rem 1rem;border:1px solid #b9cdc2;border-radius:20px;background:var(--paper);font:inherit;margin-bottom:1rem}
+#view-messages .chat-list{list-style:none;padding:0;margin:0;overflow-y:auto;max-height:510px}
+#view-messages .chat-item{display:flex;align-items:center;gap:12px;padding:12px;border-radius:10px;cursor:pointer;margin-bottom:4px}
+#view-messages .chat-item:hover,#view-messages .chat-item.active{background:#edf4ef}
+#view-messages .chat-item.unread{background:#e6f3ed;font-weight:600}
+#view-messages .chat-avatar{width:40px;height:50px;border-radius:6px;flex-shrink:0;display:flex;align-items:center;justify-content:center;background:#eef2ef;border:1px solid #dce5df}
+#view-messages .chat-info{flex:1;min-width:0}
+#view-messages .chat-name-row{display:flex;justify-content:space-between;margin-bottom:2px;gap:8px}
+#view-messages .chat-name-row strong{font-size:.9rem;color:var(--petrol)}
+#view-messages .chat-preview{margin:0;font-size:.8rem;color:#526b64;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#view-messages .chat-window{display:flex;flex-direction:column;background:var(--white,#fff);min-width:0}
+#view-messages .chat-header{padding:1rem 1.5rem;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;background:#f8faf8;gap:12px}
+#view-messages .chat-user-details strong{display:block;color:var(--petrol)}
+#view-messages .chat-user-details span{font-size:.8rem;color:var(--green,#13866d)}
+#view-messages .status-indicator{font-size:.8rem;color:#13866d}
+#view-messages .chat-body{flex:1;padding:1.5rem;overflow-y:auto;max-height:440px;display:flex;flex-direction:column;gap:12px;background:var(--paper)}
+#view-messages .message{max-width:70%;padding:10px 14px;border-radius:12px;font-size:.9rem;line-height:1.4;overflow-wrap:anywhere}
+#view-messages .message p{margin:0}
+#view-messages .message.incoming{align-self:flex-start;background:#fff;border:1px solid var(--line);color:var(--ink);border-bottom-left-radius:2px}
+#view-messages .message.outgoing{align-self:flex-end;background:var(--petrol);color:#fff;border-bottom-right-radius:2px}
+#view-messages .msg-time{display:block;font-size:.7rem;margin-top:4px;opacity:.75;text-align:right}
+#view-messages .chat-footer{display:flex;gap:10px;padding:1rem 1.5rem;border-top:1px solid var(--line);background:#fff}
+#view-messages .chat-footer input{flex:1;min-width:0;padding:.7rem 1rem;border:1px solid #b9cdc2;border-radius:20px;font:inherit}
+#view-messages .chat-footer input:focus{outline:2px solid #13866d}
+#view-messages .empty-state{margin:auto;text-align:center;color:var(--muted);padding:24px}
+@media(max-width:768px){#view-messages .messages-layout{grid-template-columns:1fr}#view-messages .chat-sidebar{max-height:220px}#view-messages .chat-footer{padding:1rem}}
+
+#view-messages .chat-avatar{overflow:hidden}
+#view-messages .chat-avatar img{width:100%;height:100%;object-fit:cover;display:block}
+
+/* Keep the message field flexible and the send button compact. */
+#view-messages .chat-footer{align-items:center;min-width:0;box-sizing:border-box}
+#view-messages .chat-footer input{flex:1 1 0;width:0;min-width:0;height:52px;box-sizing:border-box;margin:0}
+#view-messages .chat-footer button[type="submit"]{flex:0 0 auto;width:auto;min-width:108px;height:52px;box-sizing:border-box;margin:0;padding:0 24px;white-space:nowrap}
+@media(max-width:480px){#view-messages .chat-footer{gap:8px;padding:12px}#view-messages .chat-footer button[type="submit"]{min-width:84px;padding:0 14px}}

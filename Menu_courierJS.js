@@ -1389,7 +1389,12 @@ document.addEventListener('click', async event => {
         finally {statusSaving=false;$('save-order-status').disabled=false;}
     });
     // WP4: o estafeta regista o peso real na recolha. Se for maior do que o declarado, o servidor recalcula o preço e põe a encomenda em RTO.
+    function canReweigh(order){
+        const item=state().activeOrders.find(item=>item.order.id===order.id);
+        return item?.phase==='picked_up'&&item.order.actualWeight==null&&['assigned','in_transit'].includes(item.order.orderStatus);
+    }
     function openReweigh(order){
+        if(!canReweigh(order))return;
         const dialog=el('dialog','courier-dialog'),form=el('form'),group=el('div','form-group'),label=el('label','','Real weight (kg) *'),input=el('input'),msg=el('p','profile-feedback'),actions=el('div','dialog-actions'),cancel=el('button','back-button','Cancel'),save=el('button','next-button','Save weight');
         input.type='number';input.min='0.01';input.step='0.01';input.required=true;input.id='reweigh-weight';label.htmlFor=input.id;
         cancel.type='button';save.type='submit';msg.setAttribute('role','status');
@@ -1398,7 +1403,7 @@ document.addEventListener('click', async event => {
         dialog.append(form);document.body.append(dialog);
         cancel.addEventListener('click',()=>dialog.close());dialog.addEventListener('close',()=>dialog.remove());
         form.addEventListener('submit',async event=>{
-            event.preventDefault();if(!form.reportValidity())return;save.disabled=true;msg.textContent='Saving…';
+            event.preventDefault();if(!canReweigh(order)){msg.textContent='Weighing is only allowed at the Picked up stage.';return;}if(!form.reportValidity())return;save.disabled=true;msg.textContent='Saving…';
             try{
                 const response=await fetch('backend/api/reweigh.php?action=measure',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({order_id:order.databaseId,actual_weight_kg:Number(input.value)})}),data=await response.json();
                 if(!response.ok||!data.ok)throw Error(data.error||'Could not save the weight.');
@@ -1950,7 +1955,8 @@ document.addEventListener('click', async event => {
             let reweigh=$('open-reweigh');
             if(!reweigh){reweigh=el('button','back-button','Record real weight');reweigh.type='button';reweigh.id='open-reweigh';$('open-order-status').after(reweigh);
                 reweigh.addEventListener('click',()=>{const item=selectedOrder(state());if(item)openReweigh(item.order);});}
-            reweigh.hidden=order.actualWeight!=null||order.orderStatus==='rto';
+            reweigh.hidden=!canReweigh(order);
+            reweigh.disabled=reweigh.hidden;
             $('open-order-status').disabled=order.orderStatus==='rto';
         }
         renderActiveOrders(s);

@@ -35,6 +35,7 @@ try {
         $photo=$service->photo();if(empty($photo['content']))respond(404,['ok'=>false,'error'=>'Profile photo not found.']);
         header('Content-Type: '.$photo['mime']);header('X-Content-Type-Options: nosniff');echo $photo['content'];exit;
     }
+    if ($method==='POST' && $action==='remove_photo')respond(200,['ok'=>true,'profile'=>$service->removePhoto()]);
     if ($method==='POST' && $action==='photo')respond(200,['ok'=>true,'profile'=>$service->uploadPhoto($_FILES['photo']??[])]);
 
     if ($method === 'GET' && $action === 'me') {

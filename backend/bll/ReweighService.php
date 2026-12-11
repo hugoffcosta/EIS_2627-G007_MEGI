@@ -52,7 +52,10 @@ class ReweighService
             // Só encomendas do estafeta, com a rota 'initiated' ou 'in_progress' (bloqueada com FOR UPDATE)
             $order = $this->dal->findAssignedOrder($orderId, $courierId);
             if ($order === null) {
-                throw new DomainException('Only orders assigned to you, with the route Initiated or In progress, can be re-weighed.');
+                throw new RuntimeException('Weighing is only allowed at the Picked up stage for an order assigned to you.', 403);
+            }
+            if (($order['courier_phase'] ?? '') !== 'picked_up') {
+                throw new RuntimeException('Weighing is only allowed at the Picked up stage.', 403);
             }
             // Uma única medição por encomenda: evita cobrar o RTO duas vezes
             if ($order['actual_weight_kg'] !== null) {

@@ -12,17 +12,22 @@ class ProfileDAL
         $profileColumns=$role==='courier'?'p.courier_id,p.company_id,p.address,p.postal_code,p.city,p.iban,p.birth_date,p.cc_number,p.profile_photo,(p.photo_content IS NOT NULL) AS has_photo':'p.*';
         $sql=$role==='company'
             ? 'SELECT *, company_name AS name, nif_company AS nif FROM company WHERE company_id=? AND closed_at IS NULL'
-            : "SELECT $profileColumns,u.user_id,u.name,u.email,u.phone,u.nif,u.role,u.password_hash FROM user u JOIN $table p ON p.user_id=u.user_id WHERE u.user_id=? AND u.role=? AND u.closed_at IS NULL";
+            : "SELECT $profileColumns,u.user_id,u.name,u.email,u.phone,u.nif,u.role,u.password_hash,(u.profile_photo IS NOT NULL) AS has_user_photo FROM user u JOIN $table p ON p.user_id=u.user_id WHERE u.user_id=? AND u.role=? AND u.closed_at IS NULL";
         $q=$this->db->prepare($sql);$q->execute($role==='company'?[$id]:[$id,$role]);
         $row=$q->fetch();if($row)$row['role']=$role;return $row?:null;
     }
     public function photo(int $id):array
     {
+        $q=$this->db->prepare('SELECT profile_photo AS content,profile_photo_mime AS mime FROM user WHERE user_id=?');$q->execute([$id]);$photo=$q->fetch()?:[];
+        if(!empty($photo['content']))return $photo;
+        // Existing courier photos remain readable during the transition to user storage.
         $q=$this->db->prepare('SELECT photo_content AS content,photo_mime AS mime FROM courier_profile WHERE user_id=?');$q->execute([$id]);return $q->fetch()?:[];
     }
-    public function savePhoto(int $id,string $content,string $mime):void
+    public function savePhoto(int $id,?string $content,?string $mime):void
     {
-        $q=$this->db->prepare('UPDATE courier_profile SET photo_content=?,photo_mime=? WHERE user_id=?');$q->execute([$content,$mime,$id]);
+        $q=$this->db->prepare('UPDATE user SET profile_photo=?,profile_photo_mime=? WHERE user_id=?');
+        $q->bindValue(1,$content,$content===null?PDO::PARAM_NULL:PDO::PARAM_LOB);$q->bindValue(2,$mime);$q->bindValue(3,$id,PDO::PARAM_INT);$q->execute();
+        if($content===null){$q=$this->db->prepare('UPDATE courier_profile SET photo_content=NULL,photo_mime=NULL,profile_photo=NULL WHERE user_id=?');$q->execute([$id]);}
     }
     public function used(string $role, string $field, string $value, int $id): bool
     {

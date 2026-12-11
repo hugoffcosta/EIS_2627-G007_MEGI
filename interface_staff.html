@@ -5,13 +5,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CMS Logistics - Master Portal</title>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-    
+
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <!-- LEAFLET.JS FOR MAP (Operations Center) -->
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 
     <!-- LINK AO FICHEIRO CSS -->
-    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="style.css?v=20261211-chat-composer-1">
 </head>
 <body>
 
@@ -26,10 +27,11 @@
             <a class="menu-item" onclick="switchMainView('view-fleet', this)">Fleet Directory</a>
             <a class="menu-item" onclick="switchMainView('view-payments', this)">Payments & Billing</a>
             <a class="menu-item" onclick="switchMainView('view-archive', this)">Archive & Audit</a>
+            <a class="menu-item" id="menu-messages" onclick="switchMainView('view-messages', this)">Conversations / Messages <span class="badge" id="unread-msg-count" hidden>0</span></a>
             <a class="menu-item" id="menu-my-profile" onclick="switchMainView('view-profile', this)">My Profile</a>
         </div>
         <div class="sidebar-footer">
-            <p style="margin: 0 0 10px 0;">Logged in as<br><a class="sidebar-user-link" onclick="switchMainView('view-profile', document.getElementById('menu-my-profile'))"><strong style="color: white;" data-user-name>Staff</strong></a><br><small data-user-role>Staff</small></p>
+            <p style="margin: 0 0 10px 0;">Logged in as<br><a class="sidebar-user-link" onclick="switchMainView('view-profile', document.getElementById('menu-my-profile'))"><img data-user-photo hidden alt="" width="26" height="26" style="border-radius:50%;object-fit:cover;vertical-align:middle"> <strong style="color: white;" data-user-name>Staff</strong></a><br><small data-user-role>Staff</small></p>
             <a class="logout-btn" href="menu_administrative.html">Logout</a>
         </div>
     </div>
@@ -38,7 +40,7 @@
     <!-- MAIN WRAPPER (SPA CONTAINER) -->
     <!-- ========================================================== -->
     <div class="main-wrapper">
-        
+
         <!-- SOS Banner (Only visible in Operations) -->
         <div id="global-sos-banner" class="sos-banner">
             <strong>SYSTEM ALERT:</strong> There is 1 order in SOS state awaiting Staff intervention. <a href="#" style="color: white; text-decoration: underline;" onclick="document.getElementById('search-ongoing').focus()">View on Tracking Map</a>.
@@ -55,7 +57,7 @@
                 <h2>Inbox (Pending Approvals)</h2>
                 <input type="text" id="search-admin" class="search-bar no-margin" placeholder="Search NIF, name, email or company..." onkeyup="filterTable('search-admin', 'tbody-admin')">
             </div>
-            
+
             <div class="table-container">
                 <table>
                     <thead>
@@ -69,7 +71,7 @@
                         </tr>
                     </thead>
                     <tbody id="tbody-admin">
-                        
+
                         <!-- FLEET COMPANY -->
                         <tr class="main-row" onclick="toggleDetails('details-aprov1')">
                             <td class="icon-expand">▼</td>
@@ -97,7 +99,7 @@
                                     <div class="details-column">
                                         <h4>Fleet & Validation Documentation</h4>
                                         <p style="font-size: 12px; color: #64748b; margin-bottom: 12px;"><strong>Company Affiliation Code:</strong> CMP-TRL-2026</p>
-                                        
+
                                         <div class="vehicle-block">
                                             <strong style="font-size: 13px;">1x Volvo FH16 (2022) - 18000 kg / 45 m3</strong>
                                             <p style="margin: 4px 0 8px 0; font-size: 12px; color: #475569;">Fuel: Diesel | Color: White | Plate: AA-11-BB</p>
@@ -107,7 +109,7 @@
                                                 <button class="btn btn-view" style="flex:1" onclick="viewDocument('Inspection_AA-11-BB.pdf')">Inspection</button>
                                             </div>
                                         </div>
-                                        
+
                                         <div class="vehicle-block">
                                             <strong style="font-size: 13px;">2x Renault Master (2023) - 1500 kg / 12 m3 (per vehicle)</strong>
                                             <p style="margin: 4px 0 8px 0; font-size: 12px; color: #475569;">Fuel: Diesel | Color: White | Plates: CC-22-DD / EE-33-FF</p>
@@ -149,7 +151,7 @@
                                         <h4>Affiliation & Validation Documentation</h4>
                                         <p style="font-size: 12px; color: #047857; font-weight: 500; margin-bottom: 6px;">Works for <strong>Transportes Rápidos Lda.</strong> (Will access the company fleet via App).</p>
                                         <p style="font-size: 12px; color: #64748b; margin-bottom: 12px;"><strong>Company Affiliation Code:</strong> CMP-TRL-2026</p>
-                                        
+
                                         <div style="display: flex; gap: 5px; margin-bottom: 10px; flex-direction: column;">
                                             <button class="btn btn-view" onclick="viewDocument('CitizenCard_Marta.pdf')">Citizen Card</button>
                                             <button class="btn btn-view" onclick="viewDocument('CriminalRecord_Marta.pdf')">Criminal Record</button>
@@ -182,7 +184,7 @@
                                         <p><strong>Mobile:</strong> +351 966 555 444</p>
                                         <p><strong>Address:</strong> Rua da Boavista, 500, 4100-111 Porto</p>
                                         <p><strong>IBAN:</strong> PT50 9876 5432 1098 7654 3210 9</p>
-                                        
+
                                         <div style="display: flex; gap: 5px; margin-top: 15px; flex-direction: column;">
                                             <button class="btn btn-view" onclick="viewDocument('CitizenCard_Rui.pdf')">Citizen Card</button>
                                             <button class="btn btn-view" onclick="viewDocument('CriminalRecord_Rui.pdf')">Criminal Record</button>
@@ -213,7 +215,7 @@
                 <h2>Helpdesk (Customer & Partner Support)</h2>
                 <input type="text" id="search-tickets" class="search-bar no-margin" placeholder="Search ID, subject, sender..." onkeyup="filterTable('search-tickets', 'tbody-tickets')">
             </div>
-            
+
             <div class="table-container">
                 <table>
                     <thead>
@@ -243,7 +245,7 @@
                 <h2>New Orders (Awaiting Allocation)</h2>
                 <input type="text" id="search-new-orders" class="search-bar no-margin" placeholder="Search order or client..." onkeyup="filterTable('search-new-orders', 'tbody-new-orders')">
             </div>
-            
+
             <div class="table-container">
                 <table>
                     <thead>
@@ -266,10 +268,10 @@
                 <h2>Execution Map (Ongoing Orders)</h2>
                 <input type="text" id="search-ongoing" class="search-bar no-margin" placeholder="Search no., courier or vehicle..." onkeyup="filterTable('search-ongoing', 'tbody-ongoing')">
             </div>
-            
+
             <div class="table-container">
                 <div id="leaflet-map"></div>
-                
+
                 <table>
                     <thead>
                         <tr>
@@ -327,7 +329,7 @@
                 <p id="staff-fleet-feedback" role="status" aria-live="polite"></p>
                 <input type="text" id="search-fleet-dir" class="search-bar no-margin" placeholder="Search company, courier or vehicle..." oninput="window.staffFleetFilter?.()">
             </div>
-            
+
             <div class="table-container">
                 <table>
                     <thead>
@@ -383,7 +385,7 @@
                 <p id="staff-payments-feedback" role="status" aria-live="polite" hidden></p>
                 <input type="text" id="search-pay-live" class="search-bar no-margin" placeholder="Search ID, entity or amount..." onkeyup="filterTableSearchFin('search-pay-live', 'tbody-pay-live')">
             </div>
-            
+
             <div class="table-container">
                 <table>
                     <thead>
@@ -498,7 +500,7 @@
 
             <!-- TAB 4: FINANCIAL ARCHIVE -->
             <div id="tab-payments-arch" class="tab-content">
-                
+
                 <div class="controls-section">
                     <div class="filter-tabs-fin">
                         <button class="tab-btn-fin active" data-filter="Inbound" onclick="filterTableArchivePayments(this, 'Inbound')">Client Invoices (Inbound)</button>
@@ -531,6 +533,41 @@
         <!-- ========================================================== -->
         <!-- 6. VIEW: MY PROFILE                                        -->
         <!-- ========================================================== -->
+        <div id="view-messages" class="view-section">
+                <div class="section-header">
+                    <h2><i class="fa-solid fa-comments"></i> Internal Communication Center</h2>
+                    <p>Exchange direct messages and operational instructions with team members.</p>
+                </div>
+
+                <div class="table-container messages-layout">
+                    <!-- Lista de Contactos/Conversas à Esquerda -->
+                    <div class="chat-sidebar">
+                        <input type="text" class="search-input" placeholder="Search conversations..." onkeyup="filterChats(this.value)">
+                        <ul class="chat-list" id="chat-list">
+                        </ul>
+                    </div>
+
+                    <!-- Janela de Chat Activa à Direita -->
+                    <div class="chat-window">
+                        <div class="chat-header">
+                            <div class="chat-user-details">
+                                <strong id="chat-active-name">Staff</strong>
+                                <span id="chat-active-role"></span>
+                            </div>
+                            <span class="status-indicator online">Active account</span>
+                        </div>
+
+                        <div class="chat-body" id="chat-messages-body">
+                        </div>
+
+                        <form class="chat-footer" onsubmit="sendMessage(event)">
+                            <input type="text" id="chat-input" placeholder="Write a message to the team..." required autocomplete="off">
+                            <button type="submit" class="btn btn-send"><i class="fa-solid fa-paper-plane"></i> Send</button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+
         <div id="view-profile" class="view-section">
             <h1 class="page-title">My Profile</h1>
 
@@ -615,6 +652,6 @@
     <!-- ========================================================== -->
     <!-- UNIFIED SCRIPTS                                            -->
     <!-- ========================================================== -->
-    <script src="script.js?v=20261211-txt-cleanup-1"></script>
+    <script src="script.js?v=20261211-contact-photos-1"></script>
 </body>
 </html>

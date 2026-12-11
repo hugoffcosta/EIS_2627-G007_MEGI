@@ -876,3 +876,43 @@ ALTER TABLE route_order ADD COLUMN IF NOT EXISTS delivery_order INT NULL;
 -- Configurable priority courier acceptance window (minutes).
 ALTER TABLE pricing_settings ADD COLUMN IF NOT EXISTS priority_offer_timeout_minutes INT NOT NULL DEFAULT 5;
 UPDATE pricing_settings SET priority_offer_timeout_minutes = 5 WHERE priority_offer_timeout_minutes IS NULL OR priority_offer_timeout_minutes < 1;
+
+-- Staff/Admin profile images are stored only as binary data in user.
+ALTER TABLE user ADD COLUMN IF NOT EXISTS profile_photo MEDIUMBLOB NULL;
+ALTER TABLE user ADD COLUMN IF NOT EXISTS profile_photo_mime VARCHAR(100) NULL;
+ALTER TABLE staff_profile ADD COLUMN IF NOT EXISTS address VARCHAR(255) NULL;
+ALTER TABLE staff_profile ADD COLUMN IF NOT EXISTS postal_code VARCHAR(10) NULL;
+ALTER TABLE staff_profile ADD COLUMN IF NOT EXISTS city VARCHAR(100) NULL;
+ALTER TABLE staff_profile ADD COLUMN IF NOT EXISTS iban VARCHAR(34) NULL;
+ALTER TABLE admin_profile ADD COLUMN IF NOT EXISTS address VARCHAR(255) NULL;
+ALTER TABLE admin_profile ADD COLUMN IF NOT EXISTS postal_code VARCHAR(10) NULL;
+ALTER TABLE admin_profile ADD COLUMN IF NOT EXISTS city VARCHAR(100) NULL;
+ALTER TABLE admin_profile ADD COLUMN IF NOT EXISTS iban VARCHAR(34) NULL;
+
+-- BEGIN STAFF DIRECTORY SCHEMA
+-- Staff employment information used by the Admin directory and organization chart.
+ALTER TABLE staff_profile ADD COLUMN IF NOT EXISTS job_title VARCHAR(150) NULL;
+ALTER TABLE staff_profile ADD COLUMN IF NOT EXISTS nss VARCHAR(11) NULL;
+ALTER TABLE staff_profile ADD COLUMN IF NOT EXISTS contract_type ENUM('sem_termo','a_termo_certo','prestacao_servicos') NULL;
+ALTER TABLE staff_profile ADD COLUMN IF NOT EXISTS annual_leave_days INT NOT NULL DEFAULT 22;
+ALTER TABLE staff_profile ADD COLUMN IF NOT EXISTS leave_days_taken INT NOT NULL DEFAULT 0;
+ALTER TABLE staff_profile ADD COLUMN IF NOT EXISTS leave_periods TEXT NULL;
+ALTER TABLE staff_profile ADD COLUMN IF NOT EXISTS is_department_lead TINYINT(1) NOT NULL DEFAULT 0;
+-- END STAFF DIRECTORY SCHEMA
+
+-- A contract type is a single choice, never free text or a multi-value SET.
+UPDATE staff_profile SET contract_type=CASE contract_type WHEN 'Permanent (Open-Ended)' THEN 'sem_termo' WHEN 'Fixed-Term' THEN 'a_termo_certo' WHEN 'Service Agreement' THEN 'prestacao_servicos' WHEN '' THEN NULL ELSE contract_type END;
+ALTER TABLE staff_profile MODIFY COLUMN contract_type ENUM('sem_termo','a_termo_certo','prestacao_servicos') NULL DEFAULT NULL;
+
+CREATE TABLE IF NOT EXISTS internal_message (
+    message_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    sender_user_id INT NOT NULL,
+    recipient_user_id INT NOT NULL,
+    body TEXT NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    read_at DATETIME NULL,
+    INDEX idx_message_pair (sender_user_id,recipient_user_id,message_id),
+    INDEX idx_message_unread (recipient_user_id,read_at,sender_user_id),
+    FOREIGN KEY (sender_user_id) REFERENCES user(user_id),
+    FOREIGN KEY (recipient_user_id) REFERENCES user(user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
