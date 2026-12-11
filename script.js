@@ -934,7 +934,8 @@ function toggleDetailsMap(id, lat1, lon1, lat2, lon2, originName, destName) {
                 }
                 button.addEventListener('click',()=>resolveIncident(true));
                 keep.addEventListener('click',()=>resolveIncident(false));
-            }else{const bottom=node('div');bottom.style.marginTop='auto';const guide=node('button','View Transport Guide','btn btn-view');guide.type='button';guide.style.marginBottom='0';guide.disabled=true;guide.title='No transport guide is stored for this order.';bottom.append(guide);actions.append(bottom);}
+            }
+            const bottom=node('div');bottom.style.marginTop='auto';const guide=node('button','View Transport Guide','btn btn-view');guide.type='button';guide.style.marginBottom='0';guide.addEventListener('click',()=>window.open('backend/api/transport_guide.php?order_id='+encodeURIComponent(order.order_id),'_blank','noopener,noreferrer'));bottom.append(guide);actions.append(bottom);
             const resolved=(order.sos_history||[]).filter(incident=>incident.status==='resolved');
             if(resolved.length){
                 const history=node('details'),heading=node('summary','SOS history');history.append(heading);
@@ -1095,6 +1096,7 @@ function toggleDetailsMap(id, lat1, lon1, lat2, lon2, originName, destName) {
     function render(data){
         fill('tbody-orders',data.completed.map(order=>{
             const audit=column('Audit & Billing',[['e-POD Submitted',order.archive_date]]);
+            const guide=node('a','View Transport Guide','btn btn-view');guide.href='backend/api/transport_guide.php?order_id='+encodeURIComponent(order.order_id);guide.target='_blank';guide.rel='noopener noreferrer';audit.append(guide);
             for(const [kind,exists] of [['photo',order.has_photo],['signature',order.has_signature]])if(Number(exists)){const link=node('a',kind==='photo'?'e-POD (Delivery Photo)':'e-POD (Digital Signature)','btn btn-view');link.href='backend/api/orders.php?action=pod_image&order_id='+order.order_id+'&kind='+kind;link.target='_blank';link.rel='noopener';audit.append(link);}
             if(!Number(order.has_photo)&&!Number(order.has_signature))audit.append(node('p','Legacy e-POD record stored; original image unavailable.'));
             return pair('order-'+order.order_id,order.archive_date,[strong('#ORD-'+order.order_id),node('td',stamp(order.archive_date)),identity(order.courier_name,order.courier_id?'COU-'+order.courier_id:null),node('td',money(order.price)),status('Delivered','status-ok')],[column('Delivery Data',[['Pickup Address',order.pickup_address],['Delivery Address',order.dropoff_address],['Route ID',order.route_id?'RT-'+order.route_id:null],['Client',order.client_name+' · CLI-'+order.client_id]]),column('Execution',[['Vehicle Used',[order.vehicle_name,order.license_plate].filter(Boolean).join(' · ')],['Vehicle ID',order.vehicle_id?'VEH-'+order.vehicle_id:null],['Regime Type',order.service_type==='express'?'Express':'Standard'],['Delivery Instructions',order.notes]]),audit]);
