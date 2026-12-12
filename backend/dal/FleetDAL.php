@@ -8,7 +8,7 @@ class FleetDAL
         $db = Database::getConnection();
         $companies = $db->query("SELECT company_id, company_code, company_name, manager_name, iban, nif_company AS nif, email, phone, address
                                 FROM company WHERE approval_status='approved' AND closed_at IS NULL AND account_status='active' AND blocked_at IS NULL ORDER BY company_name")->fetchAll();
-        $couriers = $db->query("SELECT cp.courier_id, cp.company_id, cp.is_available, u.name, u.nif, u.email, u.phone,
+        $couriers = $db->query("SELECT cp.courier_id, cp.company_id, cp.is_available, u.user_id, u.name, u.nif, u.email, u.phone,
                 cp.address, cp.iban, c.company_name,
                 (SELECT COALESCE(ROUND(AVG(rev.score),2),0) FROM review rev WHERE rev.courier_id=cp.courier_id) AS rating,
                 (SELECT COUNT(*) FROM review rev WHERE rev.courier_id=cp.courier_id) AS rating_count,

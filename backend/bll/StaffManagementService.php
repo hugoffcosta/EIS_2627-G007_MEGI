@@ -40,8 +40,25 @@ class StaffManagementService
         $contract=$data['contract_type']??'';if(!in_array($contract,['','sem_termo','a_termo_certo','prestacao_servicos'],true))throw new InvalidArgumentException('Choose a valid contract type.');$profile['contract_type']=$contract?:null;
         $profile['is_department_lead']=!empty($data['is_department_lead'])?1:0;
         $db=Database::getConnection();$db->beginTransaction();
-        try{$row=$this->record($id,true);$used=new ProfileDAL();foreach(['email','nif']as$key)if($used->used('staff',$key,$user[$key],(int)$row['user_id']))throw new DomainException(ucfirst($key).' already belongs to another account.');
-            (new StaffManagementDAL())->save((int)$row['user_id'],$id,$user,$profile);$result=$this->publicRecord($this->record($id));$db->commit();return ['staff'=>$result];
+        try{
+            $dal=new StaffManagementDAL();
+            // Lock in a consistent order, so concurrent Admin edits cannot create two leaders.
+            $locked=$dal->active(null,true);
+            $matches=array_values(array_filter($locked,fn($member)=>(int)$member['staff_id']===$id));
+            if(!$matches)throw new DomainException('Active staff member not found.');
+            $row=$matches[0];
+            $used=new ProfileDAL();foreach(['email','nif']as$key)if($used->used('staff',$key,$user[$key],(int)$row['user_id']))throw new DomainException(ucfirst($key).' already belongs to another account.');
+            if($profile['is_department_lead'])$dal->clearOtherLeaders($profile['department'],$id);
+            $dal->save((int)$row['user_id'],$id,$user,$profile);
+            $staff=$dal->active();
+            foreach(array_unique(array_filter([$row['department'],$profile['department']]))as$department){
+                $members=array_filter($staff,fn($member)=>$member['department']===$department);
+                $leaders=array_filter($members,fn($member)=>(int)$member['is_department_lead']===1);
+                if($members&&count($leaders)!==1)throw new DomainException('Each department must have exactly one Leader. Assign another Leader before removing or moving the current Leader.');
+            }
+            $result=$this->publicRecord($this->record($id));
+            $list=array_map(fn($member)=>$this->publicRecord($member),$staff);
+            $db->commit();return ['staff'=>$result,'staff_list'=>$list];
         }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
     }
     public function photo(int $id): array {$row=$this->record($id);return (new ProfileDAL())->photo((int)$row['user_id']);}

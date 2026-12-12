@@ -179,13 +179,27 @@ class OrderDAL
         )->fetchAll();
     }
 
-    /** Maior capacidade de um tipo de veículo (para recusar cargas que nenhum veículo leva). */
-    public function findMaxVehicleCapacity(): array
+    /** Actual approved, available fleet; never use vehicle_type defaults as booking limits. */
+    public function findAvailableVehicleCapacities(): array
     {
-        $row = $this->db->query(
-            'SELECT MAX(max_weight_kg) AS max_weight_kg, MAX(max_vol_m3) AS max_vol_m3 FROM vehicle_type'
-        )->fetch();
-        return ['weight' => (float) $row['max_weight_kg'], 'volume' => (float) $row['max_vol_m3']];
+        return $this->db->query("SELECT v.vehicle_id,v.max_weight_kg,v.max_vol_m3
+            FROM vehicle v LEFT JOIN company c ON c.company_id=v.company_id
+            WHERE v.approval_status='approved' AND v.operational_status='available'
+              AND v.deleted_at IS NULL AND v.blocked_at IS NULL
+              AND v.max_weight_kg>0 AND v.max_vol_m3>0
+              AND ((v.company_id IS NOT NULL AND c.approval_status='approved'
+                    AND c.account_status='active' AND c.closed_at IS NULL AND c.blocked_at IS NULL)
+                OR (v.company_id IS NULL AND EXISTS (
+                    SELECT 1 FROM courier_vehicle cv JOIN courier_profile cp ON cp.courier_id=cv.courier_id
+                    JOIN user u ON u.user_id=cp.user_id
+                    WHERE cv.vehicle_id=v.vehicle_id AND cv.is_active=1
+                      AND cp.approval_status='approved' AND cp.account_status='active'
+                      AND cp.removed_at IS NULL AND cp.blocked_at IS NULL
+                      AND u.account_status='active' AND u.closed_at IS NULL AND u.blocked_at IS NULL
+                      AND (cp.company_id IS NULL OR EXISTS (SELECT 1 FROM company parent
+                           WHERE parent.company_id=cp.company_id AND parent.approval_status='approved'
+                             AND parent.account_status='active' AND parent.closed_at IS NULL AND parent.blocked_at IS NULL)))))
+            ORDER BY v.max_weight_kg DESC,v.max_vol_m3 DESC,v.vehicle_id")->fetchAll();
     }
 
     /** Grava a encomenda (estado 'pending'). Devolve o order_id. */

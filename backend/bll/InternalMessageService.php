@@ -1,31 +1,43 @@
 <?php
 require_once __DIR__.'/AuthService.php';
+require_once __DIR__.'/../dal/ProfileDAL.php';
 class InternalMessageService
 {
     private function identity(): int
     {
         AuthService::startSession();$role=$_SESSION['role']??'';
-        if(!in_array($role,['admin','staff'],true))throw new RuntimeException('Access denied.',empty($role)?401:403);
+        if(!in_array($role,['admin','staff','courier'],true))throw new RuntimeException('Access denied.',empty($role)?401:403);
         $session=AuthService::requireRole($role);$id=(int)($session['user_id']??0);
-        $q=Database::getConnection()->prepare("SELECT u.user_id FROM user u WHERE u.user_id=? AND u.role=? AND u.account_status='active' AND u.closed_at IS NULL AND u.blocked_at IS NULL");$q->execute([$id,$role]);
+        $q=Database::getConnection()->prepare('SELECT u.user_id '.self::CONTACTS.' AND u.user_id=? AND u.role=?');$q->execute([$id,$role]);
         if(!$q->fetchColumn())throw new RuntimeException('Your account is not active.',403);return $id;
     }
-    private const CONTACTS="FROM user u LEFT JOIN staff_profile sp ON sp.user_id=u.user_id LEFT JOIN admin_profile ap ON ap.user_id=u.user_id
+    private const CONTACTS="FROM user u LEFT JOIN staff_profile sp ON sp.user_id=u.user_id
+        LEFT JOIN admin_profile ap ON ap.user_id=u.user_id
+        LEFT JOIN courier_profile cp ON cp.user_id=u.user_id LEFT JOIN company c ON c.company_id=cp.company_id
         WHERE u.account_status='active' AND u.closed_at IS NULL AND u.blocked_at IS NULL
-        AND ((u.role='staff' AND sp.approval_status='approved') OR (u.role='admin' AND ap.admin_id IS NOT NULL))";
+        AND ((u.role='staff' AND sp.approval_status='approved') OR (u.role='admin' AND ap.admin_id IS NOT NULL)
+          OR (u.role='courier' AND cp.approval_status='approved' AND cp.account_status='active'
+              AND cp.removed_at IS NULL AND cp.blocked_at IS NULL
+              AND (cp.company_id IS NULL OR (c.approval_status='approved' AND c.account_status='active'
+                   AND c.closed_at IS NULL AND c.blocked_at IS NULL))))";
+    /** Couriers communicate with support; existing Admin/Staff conversations remain available. */
+    private function contactScope(): string
+    {
+        return ($_SESSION['role']??'')==='courier'?" AND u.role IN ('admin','staff')":'';
+    }
     private function recipient(int $id,int $me): void
     {
-        if($id<1||$id===$me)throw new InvalidArgumentException('Choose another administrator or staff member.');
-        $q=Database::getConnection()->prepare('SELECT u.user_id '.self::CONTACTS.' AND u.user_id=?');$q->execute([$id]);
+        if($id<1||$id===$me)throw new InvalidArgumentException('Choose another available contact.');
+        $q=Database::getConnection()->prepare('SELECT u.user_id '.self::CONTACTS.$this->contactScope().' AND u.user_id=?');$q->execute([$id]);
         if(!$q->fetchColumn())throw new RuntimeException('This contact is not available for internal messaging.',403);
     }
     public function contacts(): array
     {
-        $me=$this->identity();$q=Database::getConnection()->prepare("SELECT u.user_id,u.name,u.role,sp.staff_id,ap.admin_id,sp.job_title,(u.profile_photo IS NOT NULL) AS has_photo,
+        $me=$this->identity();$q=Database::getConnection()->prepare("SELECT u.user_id,u.name,u.role,sp.staff_id,ap.admin_id,cp.courier_id,cp.company_id,sp.job_title,(COALESCE(OCTET_LENGTH(u.profile_photo),0)>0 OR COALESCE(OCTET_LENGTH(cp.photo_content),0)>0) AS has_photo,
             (SELECT COUNT(*) FROM internal_message m WHERE m.sender_user_id=u.user_id AND m.recipient_user_id=? AND m.read_at IS NULL) AS unread_count,
             (SELECT m.body FROM internal_message m WHERE (m.sender_user_id=u.user_id AND m.recipient_user_id=?) OR (m.sender_user_id=? AND m.recipient_user_id=u.user_id) ORDER BY m.message_id DESC LIMIT 1) AS last_message,
             (SELECT MAX(m.created_at) FROM internal_message m WHERE (m.sender_user_id=u.user_id AND m.recipient_user_id=?) OR (m.sender_user_id=? AND m.recipient_user_id=u.user_id)) AS last_at
-            ".self::CONTACTS.' AND u.user_id<>? ORDER BY unread_count DESC,last_at DESC,u.name');
+            ".self::CONTACTS.$this->contactScope().' AND u.user_id<>? ORDER BY unread_count DESC,last_at DESC,u.name');
         $q->execute([$me,$me,$me,$me,$me,$me]);$contacts=$q->fetchAll();
         foreach($contacts as &$contact)$contact['photo_url']=!empty($contact['has_photo'])?'backend/api/messages.php?action=photo&user_id='.(int)$contact['user_id']:null;
         unset($contact);return ['user_id'=>$me,'contacts'=>$contacts];
@@ -33,8 +45,7 @@ class InternalMessageService
     public function photo(int $peer): array
     {
         $me=$this->identity();$this->recipient($peer,$me);
-        $q=Database::getConnection()->prepare('SELECT profile_photo AS content,profile_photo_mime AS mime FROM user WHERE user_id=?');$q->execute([$peer]);
-        return $q->fetch()?:[];
+        return (new ProfileDAL())->photo($peer);
     }
     public function conversation(int $peer,int $after=0,int $before=0): array
     {

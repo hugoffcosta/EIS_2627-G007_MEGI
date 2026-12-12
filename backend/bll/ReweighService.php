@@ -3,7 +3,7 @@
  * Camada de Lógica de Negócio (BLL) - WP4: re-pesagem e RTO (Return to Origin).
  *
  * 1. measure():           o estafeta regista o peso real na recolha (rota 'initiated' ou 'in_progress').
- *                         Se for maior do que o declarado: recalcula o preço com a fórmula do enunciado,
+ *                         Se exceder a margem percentual atual sobre o declarado: recalcula o preço com a fórmula do enunciado,
  *                         calcula o valor em falta e a encomenda passa a 'rto' (o estafeta tem de parar).
  *    Valor RTO = (preço recalculado - preço pago) + distância origem-destino x Rate_km
  * 2. payRto():            o cliente paga a diferença no MockGateway (mesma integração do WP1).
@@ -14,13 +14,13 @@
 require_once __DIR__ . '/../dal/ReweighDAL.php';
 require_once __DIR__ . '/../dal/OrderDAL.php';
 require_once __DIR__ . '/../dal/UserDAL.php';
+require_once __DIR__ . '/../dal/PricingDAL.php';
 require_once __DIR__ . '/AuthService.php';
 require_once __DIR__ . '/OrderService.php';
 
 class ReweighService
 {
     private const VOLUMETRIC_FACTOR = 200;   // 1 m3 = 200 kg (enunciado, secção 5.1)
-    private const TOLERANCE_KG = 0.01;       // evita RTO por arredondamentos
 
     private ReweighDAL $dal;
 
@@ -82,15 +82,25 @@ class ReweighService
             $newPrice   = round(((float) $pricing['fee_base'] + $km * $rateKm
                                  + $chargeable * (float) $pricing['rate_kg']) * $multiplier, 2);
 
-            $isRto       = $weight > $declared + self::TOLERANCE_KG;
+            // Use today's saved tolerance, independently of the order's historical tariffs.
+            $currentSettings = (new PricingDAL())->current();
+            $marginPercent = $currentSettings['weight_margin_percent'] ?? null;
+            if (!is_numeric($marginPercent) || !is_finite((float)$marginPercent) || (float)$marginPercent < 0 || (float)$marginPercent > 999.99) {
+                throw new RuntimeException('Weight tolerance is not configured. Please contact the administrator.', 500);
+            }
+            $marginPercent = (float)$marginPercent;
+            $maximumWeight = $declared * (1 + $marginPercent / 100);
+            // Numerical epsilon only: the inclusive percentage boundary has no extra kg allowance.
+            $isRto       = $weight - $maximumWeight > 0.000000001;
             $difference  = $isRto ? max(0.0, round($newPrice - $oldPrice, 2)) : 0.0;
             $distanceFee = $isRto ? round($km * $rateKm, 2) : 0.0;
             $rtoFee      = round($difference + $distanceFee, 2);
 
             $reason = $isRto ? sprintf(
                 'Real weight (%.2f kg) is higher than declared (%.2f kg). New price %.2f EUR (was %.2f EUR): '
-                . 'difference %.2f EUR + origin-destination distance %.2f km x %.2f EUR = %.2f EUR.',
-                $weight, $declared, $newPrice, $oldPrice, $difference, $km, $rateKm, $rtoFee
+                . 'difference %.2f EUR + origin-destination distance %.2f km x %.2f EUR = %.2f EUR. '
+                . 'Allowed weight margin: %.2f%% (maximum %.4f kg).',
+                $weight, $declared, $newPrice, $oldPrice, $difference, $km, $rateKm, $rtoFee, $marginPercent, $maximumWeight
             ) : null;
 
             $now = $this->now();
@@ -112,6 +122,8 @@ class ReweighService
         return [
             'order_id'           => $orderId,
             'actual_weight_kg'   => $weight,
+            'weight_margin_percent' => $marginPercent,
+            'maximum_weight_kg' => $maximumWeight,
             'declared_weight_kg' => round($declared, 2),
             'rto'                => $rtoFee > 0,
             'old_price'          => $oldPrice,

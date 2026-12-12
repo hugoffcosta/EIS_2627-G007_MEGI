@@ -6,14 +6,15 @@
 <meta name="description" content="Your courier profile, fleet and deliveries, in one place.">
 <title>My Courier Area | TrustPort</title>
 <link rel="stylesheet" href="Registration_Courier_CSS.css">
-<link rel="stylesheet" href="Menu_courierCSS.css">
+<script src="courier_location.js?v=20261212-base-location-1" defer></script>
+<link rel="stylesheet" href="Menu_courierCSS.css?v=20261212-messages-1">
 </head>
 <body class="courier-profile-page" id="home">
 <a class="skip-link" href="#main-content">Skip to content</a>
 <header class="main-header">
                     <nav class="navbar courier-navbar" aria-label="Main navigation">
                         <a href="Menu_courierHTML.html#home" class="brand" aria-label="TrustPort home"><span class="brand-icon"><svg class="site-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 5h12v12H2zM14 9h4l4 5v3h-8M17 9v5h5"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></svg><svg class="orders-brand-icon" viewBox="0 0 32 36" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linejoin="round" aria-hidden="true"><path d="m16 2 13 7v17l-13 8-13-8V9L16 2ZM3 9l13 8 13-8M16 17v17"/></svg></span><span><span class="brand-name">TrustPort</span><span class="brand-subtitle">Courier Management System</span></span></a>
-                        <div class="nav-links"><a href="Menu_courierHTML.html#home">Home</a><a href="Menu_courierHTML.html#orders">My Orders</a><a href="Menu_courierHTML.html#fleet">My Fleet</a><a href="Menu_courierHTML.html#schedule">Weekly Schedule</a><a href="Menu_courierHTML.html#sos" class="sos-link">SOS</a><a href="#about">About</a></div>
+                        <div class="nav-links"><a href="Menu_courierHTML.html#home">Home</a><a href="Menu_courierHTML.html#orders">My Orders</a><a href="Menu_courierHTML.html#fleet">My Fleet</a><a href="Menu_courierHTML.html#schedule">Weekly Schedule</a><a href="Menu_courierHTML.html#messages">Messages <span id="unread-msg-count" hidden>0</span></a><a href="Menu_courierHTML.html#sos" class="sos-link">SOS</a><a href="#about">About</a></div>
 
                 <div class="courier-nav-actions">
                     <details id="notifications-menu" class="nav-dropdown notification-dropdown">
@@ -87,7 +88,7 @@
 <div class="available-orders-panel">
 <div id="available-orders-list" class="available-orders-list">
 </div>
-<p id="available-orders-empty" class="available-orders-empty" hidden>No delivery proposals right now. When you are the nearest available courier to a paid order, you get it first for 5 minutes; orders nobody accepts in that time are open to all couriers.</p>
+<p id="available-orders-empty" class="available-orders-empty" hidden>No delivery proposals right now.</p>
 </div>
 </section>
 <section class="courier-container home-actions-section" aria-label="Courier menu">
@@ -112,6 +113,42 @@
 </div>
 </section>
 </section>
+        <section id="courier-messages" data-courier-view="messages" class="courier-container destination-wrapper" hidden>
+<a href="#home" class="destination-back">&larr; Courier Home</a>
+                <div class="section-header">
+                    <h2>Internal Communication Center</h2>
+                    <p>Exchange direct messages and operational instructions with team members.</p>
+                </div>
+
+                <div class="table-container messages-layout">
+                    <!-- Lista de Contactos/Conversas à Esquerda -->
+                    <div class="chat-sidebar">
+                        <input type="text" class="search-input" placeholder="Search conversations..." onkeyup="filterChats(this.value)">
+                        <ul class="chat-list" id="chat-list">
+                        </ul>
+                    </div>
+
+                    <!-- Janela de Chat Activa à Direita -->
+                    <div class="chat-window">
+                        <div class="chat-header">
+                            <div class="chat-user-details">
+                                <strong id="chat-active-name">Choose a contact</strong>
+                                <span id="chat-active-role"></span>
+                            </div>
+                            <span class="status-indicator online">Active account</span>
+                        </div>
+
+                        <div class="chat-body" id="chat-messages-body">
+                        </div>
+
+                        <form class="chat-footer" onsubmit="sendMessage(event)">
+                            <input type="text" id="chat-input" placeholder="Write a message to the team..." required autocomplete="off">
+                            <button type="submit" class="btn btn-send">Send</button>
+                        </form>
+                    </div>
+                </div>
+            </section>
+
 <section data-courier-view="schedule" class="courier-container destination-wrapper schedule-view" hidden>
 <a href="#home" class="destination-back">&larr; Courier Home</a>
 <div class="schedule-heading"><div><p class="hero-label">YOUR DELIVERIES</p><h1>Weekly Schedule</h1><p>Pickup and expected delivery times for your accepted orders.</p></div><a href="#home" class="next-button">Find delivery offers &rarr;</a></div>
@@ -829,7 +866,7 @@
 </div>
 <button type="button" class="dialog-close" data-close-dialog aria-label="Close profile editor">×</button>
 </div>
-<p class="dialog-introduction">Changes in this demonstration are kept until you reload the page.</p>
+<p class="dialog-introduction">Your profile and base coordinates are saved to the database.</p>
 <form id="profile-edit-form">
 <div class="form-grid">
 <div class="form-group full-width">
@@ -887,7 +924,8 @@
 </aside>
 
 
-<script src="Menu_courierJS.js?v=20261211-priority-then-pool-1" defer>
+<script src="Menu_courierJS.js?v=20261212-base-location-1" defer>
 </script>
+<script src="internal_messages.js?v=20261212-courier-chat-1" defer></script>
 </body>
 </html>

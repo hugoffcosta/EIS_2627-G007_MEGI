@@ -8,7 +8,8 @@
     <title>Courier Registration | CMS</title>
 
     <link rel="stylesheet" href="Registration_Courier_CSS.css">
-<script src="Registration_Courier_JS.js" defer></script>
+<script src="courier_location.js?v=20261212-base-location-1" defer></script>
+<script src="Registration_Courier_JS.js?v=20261212-base-location-1" defer></script>
     <link rel="stylesheet" href="menu_inicial.css">
     <script src="menu_inicial.js" defer></script>
 </head>
@@ -329,6 +330,10 @@
                                 <button type="button" id="retry-postal-lookup" class="postal-retry" hidden>Retry lookup</button>
 
                             </div>
+                            <div class="form-group"><label for="courier-base-latitude">Latitude</label><input id="courier-base-latitude" name="base_lat" type="text" placeholder="Filled automatically" readonly aria-describedby="courier-base-location-status"></div>
+                            <div class="form-group"><label for="courier-base-longitude">Longitude</label><input id="courier-base-longitude" name="base_long" type="text" placeholder="Filled automatically" readonly aria-describedby="courier-base-location-status"></div>
+                            <p id="courier-base-location-status" class="field-hint" style="grid-column:1 / -1" role="status" aria-live="polite"></p>
+
 
                         </div>
 

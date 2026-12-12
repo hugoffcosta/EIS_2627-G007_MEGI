@@ -279,7 +279,7 @@
                             <th>Order ID</th>
                             <th>Assigned Courier</th>
                             <th>Affiliation & Vehicle ID</th>
-                            <th>Delivery Status</th>
+                            <th>Delivery Stage</th>
                         </tr>
                     </thead>
                     <tbody id="tbody-ongoing">
@@ -324,7 +324,6 @@
                     <button class="tab-btn-pill" data-filter="Fleet Company" onclick="filterTableFleet(this, 'Fleet Company')">Fleet Companies</button>
                     <button class="tab-btn-pill" data-filter="Affiliate" onclick="filterTableFleet(this, 'Affiliate')">Affiliated Couriers</button>
                     <button class="tab-btn-pill" data-filter="Independent" onclick="filterTableFleet(this, 'Independent')">Independent Couriers</button>
-                    <button class="tab-btn-pill" data-filter="Blocked" style="color: #dc2626; border-color: #fca5a5; background-color: #fef2f2;" onclick="filterTableFleet(this, 'Blocked')">Blocked</button>
                 </div>
                 <p id="staff-fleet-feedback" role="status" aria-live="polite"></p>
                 <input type="text" id="search-fleet-dir" class="search-bar no-margin" placeholder="Search company, courier or vehicle..." oninput="window.staffFleetFilter?.()">
@@ -652,6 +651,7 @@
     <!-- ========================================================== -->
     <!-- UNIFIED SCRIPTS                                            -->
     <!-- ========================================================== -->
-    <script src="script.js?v=20261211-optional-staff-profile-1"></script>
+    <script src="script.js?v=20261212-courier-messages-1"></script>
+<script src="internal_messages.js?v=20261212-courier-chat-1"></script>
 </body>
 </html>

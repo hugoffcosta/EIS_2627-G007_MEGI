@@ -16,6 +16,7 @@ require_once __DIR__ . '/../dal/CompanyDAL.php';
 require_once __DIR__ . '/../dal/VehicleDAL.php';
 require_once __DIR__ . '/FileStorage.php';
 require_once __DIR__ . '/AuthService.php';
+require_once __DIR__ . '/AddressService.php';
 
 class RegistrationService
 {
@@ -101,6 +102,9 @@ class RegistrationService
             $companyId = (int) $company['company_id'];
         }
 
+        // Coordinates are resolved on the server, never trusted from browser fields.
+        $baseLocation=(new AddressService())->resolve($address,$postal,$district);
+
         // 3. Veículos (opcionais) - valida todos antes de gravar
         $vehicles = $this->readVehicles($post, $files);
 
@@ -141,6 +145,8 @@ class RegistrationService
                 // courier_profile não tem distrito: fica junto à morada
                 'address'     => $district !== '' ? "$address, $district" : $address,
                 'postal_code' => $postal,
+                'base_lat' => $baseLocation['base_lat'],
+                'base_long' => $baseLocation['base_long'],
                 'iban'        => $iban,
             ], $docs));
 

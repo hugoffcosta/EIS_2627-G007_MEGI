@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>TrustPort CMS — Administration Panel</title>
-    <link rel="stylesheet" href="styles_admin(marta).css?v=20261211-staff-credentials-1">
+    <link rel="stylesheet" href="styles_admin(marta).css?v=20261212-leader-toggle-1">
     <!-- FontAwesome para ícones da interface -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
@@ -351,7 +351,7 @@
                             </div>
 
                             <div class="form-group"><label for="emp-department">Department *</label><select id="emp-department" required><option>Operations and Partners</option><option>SOS Assistance and Support</option><option>Technology, Data and Sustainability</option><option>Finance, HR and Customer Support</option></select></div>
-                            <div class="form-group"><label for="emp-lead">Department Lead</label><input id="emp-lead" type="checkbox"></div>
+                            <div class="form-group employee-leader-field"><label for="emp-lead">Leader</label><div class="employee-leader-control"><input id="emp-lead" type="checkbox" role="switch" aria-label="Leader"><span class="employee-leader-track" aria-hidden="true"></span></div></div>
                             <div class="form-group">
                                 <label for="emp-salary">Monthly Base Salary (€) *</label>
                                 <input type="number" id="emp-salary" name="salary" step="0.01" min="0" required>
@@ -483,8 +483,8 @@
 <div class="form-group"><label for="pricing-express_multiplier">Express multiplier</label><input id="pricing-express_multiplier" name="express_multiplier" type="number" min="1" max="99.99" step="0.01" required inputmode="decimal"></div>
 <div class="form-group"><label for="pricing-platform_commission_percent">Platform commission (%)</label><input id="pricing-platform_commission_percent" name="platform_commission_percent" type="number" min="0" max="100" step="0.01" required inputmode="decimal"></div></div>
                             <h3 class="form-section-title">Dispatch &amp; Priority Acceptance</h3>
-                            <div class="form-grid"><div class="form-group"><label for="pricing-priority_offer_timeout_minutes">Priority Courier Acceptance Time (minutes)</label><input id="pricing-priority_offer_timeout_minutes" name="priority_offer_timeout_minutes" type="number" min="1" max="2147483647" step="1" required inputmode="numeric"></div></div>
-                            <div class="pricing-summary" aria-live="polite"><h3>How the price is calculated</h3><p>Chargeable weight = MAX(actual weight, volume × 200).</p><p id="pricing-formula"></p><p id="pricing-regimes"></p><p id="pricing-commission-summary"></p></div>
+                            <div class="form-grid"><div class="form-group"><label for="pricing-priority_offer_timeout_minutes">Priority Courier Acceptance Time (minutes)</label><input id="pricing-priority_offer_timeout_minutes" name="priority_offer_timeout_minutes" type="number" min="1" max="2147483647" step="1" required inputmode="numeric"></div><div class="form-group"><label for="pricing-weight_margin_percent">Order Weight Margin (%)</label><input id="pricing-weight_margin_percent" name="weight_margin_percent" type="number" min="0" max="999.99" step="0.01" required inputmode="decimal"></div></div>
+                            <div class="pricing-summary" aria-live="polite"><h3>How the price is calculated</h3><p>Chargeable weight = MAX(actual weight, volume × 200).</p><p id="pricing-formula"></p><p id="pricing-regimes"></p><p id="pricing-commission-summary"></p><p id="pricing-weight-margin-summary"></p></div>
                             <div class="form-actions"><button type="button" class="btn-secondary-profile" id="pricing-reload">Reload saved values</button><button type="submit" class="btn-submit" id="pricing-save"><i class="fa-solid fa-floppy-disk"></i> Save</button></div>
                         </fieldset>
                         <p id="pricing-feedback" class="profile-feedback" role="status" aria-live="polite">Loading saved pricing settings…</p>
@@ -617,6 +617,7 @@
         <div class="form-actions"><button type="button" class="btn-secondary-profile" id="staff-credentials-copy">Copy credentials</button><button type="button" class="btn-submit" id="staff-credentials-close">Done</button></div>
     </dialog>
 
-    <script src="admin.js?v=20261211-staff-credentials-1"></script>
+    <script src="admin.js?v=20261212-remove-efficiency-1"></script>
+<script src="internal_messages.js?v=20261212-courier-chat-1"></script>
 </body>
 </html>

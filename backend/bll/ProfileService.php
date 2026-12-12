@@ -101,6 +101,15 @@ class ProfileService
             if($key==='cc_number'&&$value!==''&&!preg_match('/^[0-9]{8}$/',$value))throw new InvalidArgumentException('Citizen card number must contain 8 digits.');
             $profile[$key]=$value?:null;
         }
+        if($role==='courier'){
+            $changedAddress=(array_key_exists('address',$data)||array_key_exists('postal_code',$data))&&(($user['base_lat']??null)===null||($user['base_long']??null)===null);
+            foreach(['address','postal_code','city']as$key)if(array_key_exists($key,$profile)&&trim((string)$profile[$key])!==trim((string)($user[$key]??'')))$changedAddress=true;
+            if($changedAddress){
+                require_once __DIR__.'/AddressService.php';
+                $location=(new AddressService())->resolve((string)($profile['address']??$user['address']),(string)($profile['postal_code']??$user['postal_code']),(string)($profile['city']??$user['city']??''));
+                $profile['base_lat']=$location['base_lat'];$profile['base_long']=$location['base_long'];
+            }
+        }
         $current=(string)($data['current_password']??'');$new=(string)($data['new_password']??'');$confirm=(string)($data['confirm_password']??'');
         $changed=$new!==''||$confirm!=='';
         if($changed){
@@ -117,7 +126,7 @@ class ProfileService
     private function publicData(array $u):array
     {
         // Explicit allowlist: never expose password hashes or private document content.
-        $keys=['user_id','courier_id','company_id','client_id','staff_id','admin_id','name','email','phone','nif','role','address','postal_code','city','iban','birth_date','cc_number','company_name','manager_name','client_type','company_code','job_title','department'];
+        $keys=['user_id','courier_id','company_id','client_id','staff_id','admin_id','name','email','phone','nif','role','address','postal_code','city','iban','birth_date','cc_number','company_name','manager_name','client_type','company_code','job_title','department','base_lat','base_long'];
         $out=array_intersect_key($u,array_flip($keys));
         $out['role_label']=['staff'=>'Staff','admin'=>'Administrator','client'=>'Client','company'=>'Fleet Company','courier'=>empty($u['company_id'])?'Independent Courier':'Affiliate Courier'][$u['role']];
         if($u['role']==='staff'&&!empty($u['job_title']))$out['role_label']=$u['job_title'];

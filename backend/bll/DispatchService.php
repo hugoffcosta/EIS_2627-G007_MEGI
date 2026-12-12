@@ -40,6 +40,8 @@ class DispatchService
     private function location(array $courier): ?array
     {
         $valid=static fn($lat,$lng)=>$lat!==null&&$lng!==null&&is_numeric($lat)&&is_numeric($lng)&&abs((float)$lat)<=90&&abs((float)$lng)<=180;
+        // With no active delivery, priority starts at the saved registration address.
+        if(empty($courier['has_active_orders'])&&$valid($courier['base_lat']??null,$courier['base_long']??null))return [(float)$courier['base_lat'],(float)$courier['base_long']];
         if($valid($courier['current_lat']??null,$courier['current_long']??null)
             && (empty($courier['last_at'])||($courier['location_updated_at']??'')>=($courier['last_at']??'')))return [(float)$courier['current_lat'],(float)$courier['current_long']];
         if($valid($courier['last_lat']??null,$courier['last_lng']??null))return [(float)$courier['last_lat'],(float)$courier['last_lng']];

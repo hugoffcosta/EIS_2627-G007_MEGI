@@ -26,7 +26,7 @@ class FleetService
             if ($status === 'In Service') $counts['in_service']++;
             if ($status === 'Available') $counts['available']++;
             $rows[] = ['key' => 'courier-' . $courier['courier_id'], 'id' => (int) $courier['courier_id'],
-                'name' => $courier['name'], 'code' => 'COU-' . $courier['courier_id'],
+                'user_id'=>(int)$courier['user_id'], 'name' => $courier['name'], 'code' => 'COU-' . $courier['courier_id'],
                 'business_model' => $courier['company_id'] === null ? 'Independent' : 'Affiliate',
                 'company_id' => $courier['company_id'], 'company_name' => $courier['company_name'],
                 'nif' => $courier['nif'], 'iban' => $courier['iban'],

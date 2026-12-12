@@ -1020,3 +1020,6 @@ html.home-page { font-family: "Segoe UI", Arial, sans-serif; }
 /* Customer comments retain the existing KPI card palette and typography. */
 :where(html.home-page) .homepage-reviews { display: grid; gap: 12px; margin-top: 20px; }
 :where(html.home-page) .homepage-reviews blockquote { margin: 0; padding: 0 0 0 14px; border-left: 3px solid var(--primary, #108b74); font-size: 15px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+:where(html.home-page) .courier-rating-value { display: flex; align-items: center; gap: 12px; }
+:where(html.home-page) .courier-rating-star { color: #d99a20; font-size: clamp(32px, 3.5vw, 44px); line-height: 1; }

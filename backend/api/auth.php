@@ -153,7 +153,7 @@ try {
     respond(409, ['ok' => false, 'error' => $e->getMessage()]);   // conflito (ex.: email repetido)
 } catch (RuntimeException $e) {
     // 401 = credenciais erradas ou sem sessão; 403 = sessão de outro tipo de conta
-    respond($e->getCode() === 403 ? 403 : 401, ['ok' => false, 'error' => $e->getMessage()]);
+    respond(in_array($e->getCode(),[401,403,503],true) ? $e->getCode() : 401, ['ok' => false, 'error' => $e->getMessage()]);
 } catch (Throwable $e) {
     respond(500, ['ok' => false, 'error' => 'Server error. Please try again.']);
 }

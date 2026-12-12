@@ -25,7 +25,7 @@ class PricingService
         $session = AuthService::requireRole('admin');
         $values = [];
         foreach (['fee_base' => [0, 9999.99], 'rate_km' => [0, 9999.99], 'rate_kg' => [0, 9999.99],
-                  'express_multiplier' => [1, 99.99], 'platform_commission_percent' => [0, 100]] as $key => [$min, $max]) {
+                  'express_multiplier' => [1, 99.99], 'platform_commission_percent' => [0, 100], 'weight_margin_percent' => [0, 999.99]] as $key => [$min, $max]) {
             $raw = $data[$key] ?? null;
             if (!is_scalar($raw) || is_bool($raw) || !is_numeric($raw)) throw new InvalidArgumentException("Enter a valid value for $key.");
             $number = (float) $raw;
@@ -56,7 +56,7 @@ class PricingService
     private function publicData(?array $row): array
     {
         if (!$row) throw new RuntimeException('Pricing settings have not been configured.');
-        foreach (['fee_base', 'rate_km', 'rate_kg', 'express_multiplier', 'platform_commission_percent'] as $key) $row[$key] = (float) $row[$key];
+        foreach (['fee_base', 'rate_km', 'rate_kg', 'express_multiplier', 'platform_commission_percent', 'weight_margin_percent'] as $key) $row[$key] = (float) $row[$key];
         $row['priority_offer_timeout_minutes'] = max(1, (int) ($row['priority_offer_timeout_minutes'] ?? 5));
         $row['setting_id'] = (int) $row['setting_id'];
         return $row;

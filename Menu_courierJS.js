@@ -514,6 +514,13 @@ document.addEventListener('click', async event => {
     const editor = document.getElementById('profile-editor');
     const form = document.getElementById('profile-edit-form');
     addProfileFields(form,[['iban','IBAN'],['current_password','Current password','password'],['new_password','New password','password'],['confirm_password','Confirm password','password']]);
+    addProfileFields(form,[['base_lat','Latitude'],['base_long','Longitude']]);
+    const baseLatitude=form.elements.namedItem('base_lat'),baseLongitude=form.elements.namedItem('base_long');
+    baseLatitude.readOnly=true;baseLongitude.readOnly=true;
+    const baseStatus=document.createElement('p');baseStatus.className='field-hint';baseStatus.setAttribute('role','status');baseStatus.setAttribute('aria-live','polite');
+    baseLongitude.closest('.form-group').after(baseStatus);
+    window.bindCourierBaseCoordinates({address:form.elements.namedItem('address'),postal:form.elements.namedItem('postal'),city:form.elements.namedItem('city'),latitude:baseLatitude,longitude:baseLongitude,status:baseStatus});
+
     fillProfileExtras(form,courierUser);
     const editFeedback=document.createElement('p');editFeedback.setAttribute('role','status');form.append(editFeedback);
     const birth = form.elements.namedItem('birth');
@@ -1424,7 +1431,7 @@ document.addEventListener('click', async event => {
                 if(!response.ok||!data.ok)throw Error(data.error||'Could not save the weight.');
                 dialog.close();await loadCourierOrders();
                 notify(data.rto?{type:'status',title:'Order on hold (RTO)',message:`${order.id}: ${data.reason}`,target:'orders',orderId:order.id}
-                               :{type:'status',title:'Weight recorded',message:`${order.id}: ${amount(data.actual_weight_kg,'kg')} is within the declared weight.`,target:'orders',orderId:order.id});
+                               :{type:'status',title:'Weight recorded',message:`${order.id}: ${amount(data.actual_weight_kg,'kg')} does not require an extra payment under the current ${data.weight_margin_percent}% weight margin.`,target:'orders',orderId:order.id});
             }catch(error){msg.textContent=error.message;save.disabled=false;}
         });
         dialog.showModal();
@@ -2043,6 +2050,7 @@ document.addEventListener('click', async event => {
             pickup:String(o.pickup_address||coords(o.origin_lat,o.origin_lng)),dropoff:String(o.dropoff_address||coords(o.dest_lat,o.dest_lng)),
             originLat:o.origin_lat,originLng:o.origin_lng,destLat:o.dest_lat,destLng:o.dest_lng,pickupCoordinates:[Number(o.origin_lng??o.origin_long),Number(o.origin_lat)],dropoffCoordinates:[Number(o.dest_lng??o.dest_long),Number(o.dest_lat)],
             vehicle:'Not assigned',cargo:String(o.cargo||'Parcel'),
+            distance:o.distance_km==null||o.distance_km===''?null:Number(o.distance_km),
             weight:Number(o.total_weight_kg),volume:Number(o.total_volume_m3),
             earnings:Number(o.courier_amount)+Number(o.rto_courier_amount||0),price:Number(o.price),paid:o.payment_status==='approved',
             serviceType:express?'express':'standard',
@@ -2058,6 +2066,9 @@ document.addEventListener('click', async event => {
             const response=await fetch('backend/api/orders.php?action=available',{credentials:'same-origin',cache:'no-store'});
             const data=await response.json();
             if(!response.ok||!data.ok)throw new Error(data.error||'Could not load the available orders.');
+            const minutes=Number(data.priority_offer_timeout_minutes);
+            if(!Number.isSafeInteger(minutes)||minutes<1)throw new Error('Priority acceptance time is unavailable.');
+            $('available-orders-empty').textContent=`No delivery proposals right now. When you are the nearest available courier to a paid order, you get it first for ${minutes} ${minutes===1?'minute':'minutes'}; after that time, the order is open to all eligible couriers in the same regime.`;
             const offers=data.orders.map(serverOffer),current=state();
             for(const item of current.activeOrders){
                 const offer=offers.find(offer=>offer.databaseId===item.order.databaseId);

@@ -113,7 +113,11 @@ class DispatchDAL
     public function findCandidates(int $orderId, string $serviceType, int $month, int $year, string $queuedAt): array
     {
         $q = $this->db->prepare(
-            "SELECT cp.courier_id, cp.current_lat, cp.current_long, cp.location_updated_at, cp.base_lat, cp.base_long, last_drop.dest_lat AS last_lat, last_drop.dest_long AS last_lng, last_drop.status_updated_at AS last_at
+            "SELECT cp.courier_id, cp.current_lat, cp.current_long, cp.location_updated_at, cp.base_lat, cp.base_long,
+                EXISTS(SELECT 1 FROM route active_route JOIN route_order active_order ON active_order.route_id=active_route.route_id JOIN orders active_delivery ON active_delivery.order_id=active_order.order_id
+                  WHERE active_route.courier_id=cp.courier_id AND active_route.route_status IN ('initiated','in_progress')
+                    AND active_delivery.order_status IN ('assigned','in_transit','failed','rto')) AS has_active_orders,
+                last_drop.dest_lat AS last_lat, last_drop.dest_long AS last_lng, last_drop.status_updated_at AS last_at
              FROM courier_profile cp
              JOIN user u ON u.user_id = cp.user_id
              LEFT JOIN company c ON c.company_id = cp.company_id

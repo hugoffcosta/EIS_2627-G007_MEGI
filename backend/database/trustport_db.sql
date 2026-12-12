@@ -956,3 +956,6 @@ UPDATE user SET must_change_password=0 WHERE role='staff';
 
 -- Remove obsolete client bank account details; other profiles retain their IBAN.
 ALTER TABLE client_profile DROP COLUMN IF EXISTS iban;
+
+-- Live percentage tolerance for each new courier weighing (historical tariffs are unchanged).
+ALTER TABLE pricing_settings ADD COLUMN IF NOT EXISTS weight_margin_percent DECIMAL(5,2) NOT NULL DEFAULT 5.00;

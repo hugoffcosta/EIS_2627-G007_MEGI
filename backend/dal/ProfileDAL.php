@@ -9,7 +9,7 @@ class ProfileDAL
     public function find(string $role, int $id): ?array
     {
         $table=self::TABLES[$role];
-        $profileColumns=$role==='courier'?'p.courier_id,p.company_id,p.address,p.postal_code,p.city,p.iban,p.birth_date,p.cc_number,p.profile_photo,(p.photo_content IS NOT NULL) AS has_photo':'p.*';
+        $profileColumns=$role==='courier'?'p.courier_id,p.company_id,p.address,p.postal_code,p.city,p.iban,p.base_lat,p.base_long,p.birth_date,p.cc_number,p.profile_photo,(p.photo_content IS NOT NULL) AS has_photo':'p.*';
         $sql=$role==='company'
             ? 'SELECT *, company_name AS name, nif_company AS nif FROM company WHERE company_id=? AND closed_at IS NULL'
             : "SELECT $profileColumns,u.user_id,u.name,u.email,u.phone,u.nif,u.role,u.password_hash,(u.profile_photo IS NOT NULL) AS has_user_photo FROM user u JOIN $table p ON p.user_id=u.user_id WHERE u.user_id=? AND u.role=? AND u.closed_at IS NULL";

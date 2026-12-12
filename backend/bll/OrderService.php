@@ -608,12 +608,21 @@ class OrderService
             $volume += $v * $quantity;
         }
 
-        // Nenhum veículo leva mais do que o maior tipo de veículo (vehicle_type)
-        $max = $this->orders->findMaxVehicleCapacity();
-        if ($weight > $max['weight'] || $volume > $max['volume']) {
+        // A single real available vehicle must support both dimensions of the load.
+        $capacities = $this->orders->findAvailableVehicleCapacities();
+        if (!$capacities) throw new InvalidArgumentException('No approved vehicles are currently available. Please try again later.');
+        $fits = false;
+        foreach ($capacities as $capacity) {
+            if ($weight <= (float)$capacity['max_weight_kg'] + 0.000000001
+                && $volume <= (float)$capacity['max_vol_m3'] + 0.000000001) {
+                $fits = true; break;
+            }
+        }
+        if (!$fits) {
+            $limits = array_map(static fn($v)=>sprintf('%.2f kg / %.3f m3', $v['max_weight_kg'], $v['max_vol_m3']), array_slice($capacities,0,3));
             throw new InvalidArgumentException(sprintf(
-                'This order (%.2f kg, %.3f m3) exceeds the largest vehicle available (%.0f kg, %.2f m3). Split it into smaller orders.',
-                $weight, $volume, $max['weight'], $max['volume']
+                'No single available vehicle can carry this order (%.2f kg, %.3f m3). Available vehicle capacities: %s%s. Reduce the load or split it into smaller orders.',
+                $weight,$volume,implode('; ',$limits),count($capacities)>3?' (largest 3 shown)':''
             ));
         }
 
@@ -989,6 +998,15 @@ class OrderService
     // ------------------------------------------------------------------
 
     /** Encomendas pagas, prontas para um estafeta aceitar. */
+    public function courierPriorityMinutes(): int
+    {
+        AuthService::requireRole('courier');
+        require_once __DIR__ . '/../dal/PricingDAL.php';
+        $minutes = (int) ((new PricingDAL())->current()['priority_offer_timeout_minutes'] ?? 0);
+        if ($minutes < 1) throw new RuntimeException('Priority acceptance time is not configured.');
+        return $minutes;
+    }
+
     public function listAvailableForCourier(): array
     {
         $session = AuthService::requireRole('courier');

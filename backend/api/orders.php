@@ -135,7 +135,9 @@ try {
     }
     // ---- WP1: o estafeta só vê encomendas pagas ----
     if ($method === 'GET' && $action === 'available') {
-        respond(200, ['ok' => true, 'orders' => $service->listAvailableForCourier()]);
+        header('Cache-Control: no-store');
+        respond(200, ['ok' => true, 'orders' => $service->listAvailableForCourier(),
+            'priority_offer_timeout_minutes' => $service->courierPriorityMinutes()]);
     }
 
     respond(404, ['ok' => false, 'error' => 'Endpoint not found.']);

@@ -162,10 +162,10 @@ class UserDAL
     {
         $stmt = $this->db->prepare(
             'INSERT INTO courier_profile
-                (user_id, company_id, address, postal_code, iban, approval_status,
+                (user_id, company_id, address, postal_code, iban, base_lat, base_long, approval_status,
                  profile_photo, iban_proof_doc, identity_doc, driving_license_doc,
                  criminal_record_doc, company_certificate_doc)
-             VALUES (?, ?, ?, ?, ?, \'pending\', ?, ?, ?, ?, ?, ?)'
+             VALUES (?, ?, ?, ?, ?, ?, ?, \'pending\', ?, ?, ?, ?, ?, ?)'
         );
         $stmt->execute([
             $profile['user_id'],
@@ -173,6 +173,8 @@ class UserDAL
             $profile['address'],
             $profile['postal_code'],
             $profile['iban'],
+            $profile['base_lat'] ?? null,
+            $profile['base_long'] ?? null,
             is_array($profile['profile_photo']) ? null : $profile['profile_photo'],         // os documentos podem ser null
             is_array($profile['iban_proof_doc']) ? null : $profile['iban_proof_doc'],
             is_array($profile['identity_doc']) ? null : $profile['identity_doc'],
